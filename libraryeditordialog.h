@@ -3,10 +3,9 @@
 
 #include <QDialog>
 #include <QVector>
-#include <QCheckBox>
+#include <QListWidget>
+#include <QLineEdit>
 #include "mainwindow.h"
-#include <QLabel>
-
 
 namespace Ui {
 class LibraryEditorDialog;
@@ -27,34 +26,43 @@ public:
 
 signals:
     void auditionPresetRequested(const PresetData &preset);
+    void librarySaved(const QVector<PresetData> &presets, const QString &filePath);
 
 protected:
     bool eventFilter(QObject *obj, QEvent *event) override;
+    void done(int r) override;
 
 private slots:
-    void onLoadRightFile();
-    void onCopyRightToLeft();
-    void onCopyLeftInternal();
-    void onSwapLeftInternal();
+    void onOpenFile(bool isLeft);
+    void onSaveFile(bool isLeft);
+    void onSaveAsFile(bool isLeft);
+    void onTransferPresets(bool leftToRight);
+    void onCopyInternal();
+    void onSwapInternal();
     void onMoveUp();
     void onMoveDown();
-    void onRenameLeft();
-    void onInitLeftPreset();
-    void onSaveLeft();
-    void onSaveAsLeft();
+    void onRename();
+    void onInitPreset();
 
 private:
+    enum class Side { Left, Right };
+
     Ui::LibraryEditorDialog *ui;
     QVector<PresetData> m_leftPresets;
     QVector<PresetData> m_rightPresets;
     QString m_leftPath;
     QString m_rightPath;
-    QCheckBox *m_chkAutoAudition = nullptr;
-    QLabel *m_lblPreview = nullptr;
-    void updatePreview(const PresetData &p, const QString &sourceTag);
-    void refreshLeftList();
-    void refreshRightList();
-    QString formatPresetRow(int index, const PresetData &p) const;
+    Side m_activeSide = Side::Left;
+
+    bool m_leftDirty = false;
+    bool m_rightDirty = false;
+
+    void markModified(bool isLeft, bool dirty = true);
+    void setActiveSide(Side side);
+    QVector<PresetData>& activePresets();
+    QListWidget* activeListWidget() const;
+    void updateInspector(bool isLeft, const PresetData &p);
+    void refreshList(QListWidget *listWidget, QVector<PresetData> &presets, QLineEdit *searchBox);
     bool loadGm40FromFile(const QString &filePath, QVector<PresetData> &targetList);
     bool saveGm40ToFile(const QString &filePath, const QVector<PresetData> &sourceList);
 };

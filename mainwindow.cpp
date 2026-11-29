@@ -454,49 +454,46 @@ MainWindow::MainWindow(QWidget *parent)
 
         LibraryEditorDialog dlg(m_workingPresets, m_currentLibraryPath, this);
 
-        // Permet de pré-écouter en direct n'importe quel preset sélectionné dans l'éditeur
+        // 1. Pré-écoute en direct sur l'ampli
         connect(&dlg, &LibraryEditorDialog::auditionPresetRequested, this, [this](const PresetData &p) {
             applyPresetToUi(p, true);
             ui->midiLog->appendHtml(QString("<font color='#ffb52c'>🔊 [AUDITION] Previewing '%1' on amplifier.</font>")
                                         .arg(p.name));
         });
 
-        if (dlg.exec() == QDialog::Accepted) {
-            m_workingPresets = dlg.modifiedPresets();
-            m_currentLibraryPath = dlg.currentLibraryPath();
+        // 2. Mise à jour immédiate de la librairie active et de l'ampli dès l'appui sur Save / Save As sur A
+        connect(&dlg, &LibraryEditorDialog::librarySaved, this, [this](const QVector<PresetData> &presets, const QString &filePath) {
+            m_workingPresets = presets;
+            m_originalPresets = presets;
+            m_currentLibraryPath = filePath;
             m_isComparingOriginal = false;
             ui->btnCompare->setStyleSheet("");
 
-            // 1. Détermine le fichier disque cible et sauvegarde immédiatement les 128 presets
-            QSettings settings("HughesKettner", "GM40Remote");
-            QString configDir = QFileInfo(settings.fileName()).absolutePath();
-            QDir().mkpath(configDir);
-            QString targetFile = (!m_currentLibraryPath.isEmpty() && !m_currentLibraryPath.startsWith(":/"))
-                                     ? m_currentLibraryPath
-                                     : (configDir + "/backup_gm40.gm40");
-
-            saveGm40File(targetFile);
-
-            updatePresetDisplay();
-            applyPresetToUi(m_workingPresets[m_currentPreset], false);
-            ui->midiLog->appendHtml("<font color='#45e28a'>📚 Library Editor changes saved to disk.</font>");
-
-            // 2. Synchronisation vers l'amplificateur (si connecté)
-            if (seq) {
-                auto ampReply = QMessageBox::question(this,
-                                                      "Synchronize Amplifier",
-                                                      "Do you want to write the updated 128-preset library to your amplifier now?",
-                                                      QMessageBox::Yes | QMessageBox::No);
-                if (ampReply == QMessageBox::Yes) {
-                    startFullRestore();
-                }
+            // Met à jour le chemin affiché et mémorise le fichier pour le prochain démarrage
+            ui->lblPath->setText(QString("Current library file used : %1").arg(filePath));
+            ui->lblCompStatus->setText("Original ●   Modified ○");
+            if (!filePath.startsWith(":/")) {
+                QSettings("HughesKettner", "GM40Remote").setValue("paths/lastLibraryFile", filePath);
             }
-        } else {
-            // Si l'utilisateur clique sur Cancel, on rétablit l'affichage du preset actif
-            applyPresetToUi(m_workingPresets[m_currentPreset], false);
+
             updatePresetDisplay();
-        }
+            applyPresetToUi(m_workingPresets[m_currentPreset], false);
+            ui->midiLog->appendHtml(QString("<font color='#45e28a'>📚 Library A saved &amp; active: %1</font>")
+                                        .arg(QFileInfo(filePath).fileName()));
+
+            // Synchronise immédiatement les 128 presets vers l'amplificateur s'il est connecté
+            if (seq) {
+                startFullRestore();
+            }
+        });
+
+        dlg.exec();
+
+        // À la fermeture (bouton Close), rétablit l'affichage du preset actif (au cas où une audition a été jouée)
+        applyPresetToUi(m_workingPresets[m_currentPreset], false);
+        updatePresetDisplay();
     });
+
 
     // Bouton "Backup Orig. as HD" : sauvegarde les presets de l'ampli
     connect(ui->btnBackup, &QPushButton::clicked, this, [this]() {
