@@ -8,7 +8,7 @@ int main(int argc, char *argv[])
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
     QApplication a(argc, argv);
     a.setApplicationName("GM40 Remote");
-    a.setOrganizationName("HughesKettner");
+    a.setOrganizationName("Hughes&Kettner");
     a.setApplicationVersion(APP_VERSION);
 
     // Chemins exacts détectés dans ressources.qrc

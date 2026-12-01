@@ -43,6 +43,8 @@ private slots:
     void onMoveDown();
     void onRename();
     void onInitPreset();
+    void onCreateNewLibrary();
+
 
 private:
     enum class Side { Left, Right };

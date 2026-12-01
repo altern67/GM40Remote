@@ -55,25 +55,27 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_powerSoakGroup, &QButtonGroup::idClicked, this, [this](int id) {
         int soakValues[] = {0, 32, 64, 96, 127};
         sendMidiSysExParam(30, soakValues[std::clamp(id, 0, 4)]);
-        QSettings("HughesKettner", "GM40Remote").setValue("global/lastSoakId", id);
+        QSettings(settingsFilePath(), QSettings::IniFormat).setValue("global/lastSoakId", id);
         if (!m_globalPowerSoak) {
             markPresetAsModified();
         }
-    });   
+    });
 
-    // Création automatique de ~/.config/HughesKettner/GM40Remote.conf au premier lancement
-    QSettings settings("HughesKettner", "GM40Remote");
-    QString configDir = QFileInfo(settings.fileName()).absolutePath();
-    QDir().mkpath(configDir);
 
-    if (!QFile::exists(settings.fileName())) {
-        // Valeurs par défaut MIDI et globales
+
+    // Création automatique de GM40Remote.conf dans le répertoire par défaut (~/.config/Hughes&Kettner)
+    QString libDir   = defaultLibraryDir();
+    QString confPath = settingsFilePath();
+    bool isFirstRun  = !QFile::exists(confPath);
+
+    QSettings settings(confPath, QSettings::IniFormat);
+
+    if (isFirstRun) {
         settings.setValue("midi/channel", 0);
         settings.setValue("global/powerSoak", false);
         settings.setValue("global/powerEq", false);
         settings.setValue("global/lastSoakId", 1);
 
-        // Raccourcis clavier par défaut
         settings.setValue("shortcuts/boost", "Space");
         settings.setValue("shortcuts/mute", "M");
         settings.setValue("shortcuts/nextPreset", "Right");
@@ -81,11 +83,11 @@ MainWindow::MainWindow(QWidget *parent)
         settings.setValue("shortcuts/tap", "T");
         settings.setValue("shortcuts/presetList", "L");
 
-        settings.sync(); // Force l'écriture immédiate sur le disque
+        settings.sync();
     }
 
-    // Vérifie à chaque démarrage que factory.gm40 est présent dans ~/.config/HughesKettner/
-    QString diskFactoryPath = configDir + "/factory.gm40";
+    // Vérifie à chaque démarrage que factory.gm40 est présent dans le répertoire par défaut
+    QString diskFactoryPath = libDir + "/factory.gm40";
     if (!QFile::exists(diskFactoryPath)) {
         if (QFile::copy(":/factory.gm40", diskFactoryPath)) {
             QFile::setPermissions(diskFactoryPath,
@@ -99,11 +101,12 @@ MainWindow::MainWindow(QWidget *parent)
     m_globalPowerSoak = settings.value("global/powerSoak", false).toBool();
     m_globalPowerEq   = settings.value("global/powerEq", false).toBool();
 
+
     // 1. Chargement des presets : dernier fichier ouvert > backup local > banque d'usine
     initDefaultPresets();
 
     QString lastFile   = settings.value("paths/lastLibraryFile").toString();
-    QString backupPath = configDir + "/backup_gm40.gm40";
+    QString backupPath = libDir + "/backup_gm40.gm40";
 
     if (!lastFile.isEmpty() && QFile::exists(lastFile)) {
         loadGm40File(lastFile);
@@ -207,12 +210,9 @@ MainWindow::MainWindow(QWidget *parent)
         m_isComparingOriginal = false;
         ui->btnCompare->setStyleSheet("");
 
-        QSettings settings("HughesKettner", "GM40Remote");
-        QString configDir  = QFileInfo(settings.fileName()).absolutePath();
-        QDir().mkpath(configDir);
         QString targetFile = (!m_currentLibraryPath.isEmpty() && !m_currentLibraryPath.startsWith(":/"))
                                  ? m_currentLibraryPath
-                                 : (configDir + "/backup_gm40.gm40");
+                                 : (defaultLibraryDir() + "/backup_gm40.gm40");
 
         saveGm40File(targetFile);
 
@@ -247,12 +247,9 @@ MainWindow::MainWindow(QWidget *parent)
                 ui->btnCompare->setStyleSheet("");
 
                 // 1. Sauvegarde sur le disque dur
-                QSettings settings("HughesKettner", "GM40Remote");
-                QString configDir  = QFileInfo(settings.fileName()).absolutePath();
-                QDir().mkpath(configDir);
                 QString targetFile = (!m_currentLibraryPath.isEmpty() && !m_currentLibraryPath.startsWith(":/"))
                                          ? m_currentLibraryPath
-                                         : (configDir + "/backup_gm40.gm40");
+                                         : (defaultLibraryDir() + "/backup_gm40.gm40");
                 saveGm40File(targetFile);
 
                 // 2. Écriture simultanée dans l'amplificateur (si connecté)
@@ -280,7 +277,7 @@ MainWindow::MainWindow(QWidget *parent)
 
         QString file = QFileDialog::getSaveFileName(this,
                                                     "Export Single Preset",
-                                                    QDir::homePath() + "/" + safeName + ".gmp",
+                                                    defaultLibraryDir()  + "/" + safeName + ".gmp",
                                                     "GM40 Single Preset (*.gmp)");
         if (file.isEmpty()) return;
         if (!file.endsWith(".gmp", Qt::CaseInsensitive)) file += ".gmp";
@@ -321,7 +318,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(ui->btnImport, &QPushButton::clicked, this, [this]() {
         QString file = QFileDialog::getOpenFileName(this,
                                                     "Import Single Preset",
-                                                    QDir::homePath(),
+                                                    defaultLibraryDir(),
                                                     "GM40 Single Preset (*.gmp)");
         if (file.isEmpty()) return;
         // Demande confirmation avant d'écraser le preset actuel
@@ -394,54 +391,78 @@ MainWindow::MainWindow(QWidget *parent)
     //SECTION LIBRARY
     // Bouton "LOAD library file"
     connect(ui->btnLoad, &QPushButton::clicked, this, [this]() {
-        QSettings settings("HughesKettner", "GM40Remote");
-        QString configDir = QFileInfo(settings.fileName()).absolutePath();
         QString file = QFileDialog::getOpenFileName(this,
                                                     "Load GM40 file",
-                                                    configDir,
+                                                    defaultLibraryDir(),
                                                     "GM40 File (*.gm40)");
         if (!file.isEmpty()) {
             loadGm40File(file);
         }
     });
-    // --- BOUTON "Factory Reset" : réinitialise la bibliothèque active sur le disque dur ---
+    // --- BOUTON "Factory Reset" : réinitialise la bibliothèque active et synchronise l'ampli ---
     connect(ui->btnFactoryReset, &QPushButton::clicked, this, [this]() {
         // 1. Détermine le fichier cible sur le disque dur (fichier actif ou backup par défaut)
-        QSettings settings("HughesKettner", "GM40Remote");
-        QString configDir  = QFileInfo(settings.fileName()).absolutePath();
-        QDir().mkpath(configDir);
-        QString defaultBackup = configDir + "/backup_gm40.gm40";
+        QString defaultBackup = defaultLibraryDir() + "/backup_gm40.gm40";
 
         QString targetDiskFile = (!m_currentLibraryPath.isEmpty() && !m_currentLibraryPath.startsWith(":/"))
                                      ? m_currentLibraryPath
                                      : defaultBackup;
 
-        auto reply = QMessageBox::question(this,
-                                           "Factory Reset",
-                                           QString("Warning: this action will overwrite all 128 presets in:\n%1\n\n"
-                                                   "with the factory settings.\n\nDo you want to continue ?")
-                                               .arg(targetDiskFile),
-                                           QMessageBox::Yes | QMessageBox::No);
+        // 2. Demande de confirmation obligatoire avant d'aller plus loin
+        QString confirmMsg = QString("Are you sure you want to perform a Factory Reset?\n\n"
+                                     "This will permanently overwrite all 128 presets in:\n%1\n"
+                                     "with the original factory settings.").arg(targetDiskFile);
+        if (seq) {
+            confirmMsg += "\n\nThe amplifier's internal memory will also be updated automatically.";
+        }
+
+        auto reply = QMessageBox::warning(this,
+                                          "Confirm Factory Reset",
+                                          confirmMsg,
+                                          QMessageBox::Yes | QMessageBox::No,
+                                          QMessageBox::No);
         if (reply != QMessageBox::Yes) return;
 
-        // 2. Charge les 128 presets d'usine en mémoire vive
+        // 3. Charge les 128 presets d'usine depuis la ressource intégrée
         loadGm40File(":/factory.gm40");
         ui->btnCompare->setStyleSheet("");
 
-        // 3. Écrase immédiatement le fichier actif sur le disque dur avec ces données d'usine
+        // 4. Écrase immédiatement le fichier actif sur le disque dur avec ces données d'usine
         saveGm40File(targetDiskFile);
 
         ui->midiLog->appendHtml(QString("<font color='#45e28a'>🏭 Factory Reset complete: '%1' reset to factory presets.</font>")
                                     .arg(targetDiskFile));
 
-        // 4. Propose de réécrire également les 128 presets dans l'amplificateur s'il est connecté
+        // 5. Synchronisation matérielle obligatoire avec information simple (si connecté)
         if (seq) {
-            auto ampReply = QMessageBox::question(this,
-                                                  "Send to Amplifier",
-                                                  "Do you also want to send these 128 factory presets to the amplifier's internal memory ?",
-                                                  QMessageBox::Yes | QMessageBox::No);
-            if (ampReply == QMessageBox::Yes) {
-                startFullRestore();
+            QMessageBox::information(this,
+                                     "Hardware Synchronization",
+                                     "The 128 factory presets will now be sent to your amplifier's internal memory.");
+
+            ui->btnRestore->setEnabled(false);
+            ui->btnBackup->setEnabled(false);
+            ui->midiLog->appendHtml("<font color='#ffb52c'>⏳ Sending 128 factory presets to amplifier (~6 seconds)...</font>");
+
+            for (int i = 0; i < 128; ++i) {
+                QTimer::singleShot(i * 45, this, [this, i]() {
+                    if (!seq) return;
+                    sendPresetToAmp(i, m_originalPresets[i]);
+
+                    if (i == 127) {
+                        QTimer::singleShot(250, this, [this]() {
+                            m_workingPresets = m_originalPresets;
+                            m_isComparingOriginal = false;
+                            applyPresetToUi(m_workingPresets[m_currentPreset], false);
+                            updatePresetDisplay();
+                            ui->lblCompStatus->setText("Original ●   Modified ○");
+
+                            ui->btnRestore->setEnabled(true);
+                            ui->btnBackup->setEnabled(true);
+                            sendMidiProgramChange(m_currentPreset);
+                            ui->midiLog->appendHtml("<font color='#45e28a'>✅ Factory Reset synced: all 128 presets written to amplifier!</font>");
+                        });
+                    }
+                });
             }
         }
     });
@@ -473,7 +494,7 @@ MainWindow::MainWindow(QWidget *parent)
             ui->lblPath->setText(QString("Current library file used : %1").arg(filePath));
             ui->lblCompStatus->setText("Original ●   Modified ○");
             if (!filePath.startsWith(":/")) {
-                QSettings("HughesKettner", "GM40Remote").setValue("paths/lastLibraryFile", filePath);
+                QSettings(settingsFilePath(), QSettings::IniFormat).setValue("paths/lastLibraryFile", filePath);
             }
 
             updatePresetDisplay();
@@ -493,6 +514,7 @@ MainWindow::MainWindow(QWidget *parent)
         applyPresetToUi(m_workingPresets[m_currentPreset], false);
         updatePresetDisplay();
     });
+
 
 
     // Bouton "Backup Orig. as HD" : sauvegarde les presets de l'ampli
@@ -703,27 +725,72 @@ void MainWindow::createMenus()
 
 void MainWindow::openSettingsDialog()
 {
-    SettingsDialog dlg(m_midiChannel, m_globalPowerSoak, m_globalPowerEq, this);
+    QString oldDir = defaultLibraryDir();
+    SettingsDialog dlg(m_midiChannel, m_globalPowerSoak, m_globalPowerEq, oldDir, this);
     if (dlg.exec() == QDialog::Accepted) {
         m_midiChannel     = dlg.selectedChannel();
         m_globalPowerSoak = dlg.isGlobalSoak();
         m_globalPowerEq   = dlg.isGlobalPowerEq();
+        QString newDir    = dlg.defaultDirectory();
 
-        // Sauvegarde dans ~/.config/HughesKettner/GM40Remote.conf
-        QSettings settings("HughesKettner", "GM40Remote");
+        // 1. Déplacement complet des fichiers vers le nouveau répertoire
+        if (!newDir.isEmpty() && newDir != oldDir) {
+            QDir().mkpath(newDir);
+
+            QDir srcDir(oldDir);
+            const QStringList files = srcDir.entryList({"*.conf", "*.gm40", "*.gmp"}, QDir::Files);
+            for (const QString &fileName : files) {
+                QString srcPath = oldDir + "/" + fileName;
+                QString dstPath = newDir + "/" + fileName;
+                if (QFile::exists(dstPath)) QFile::remove(dstPath);
+                QFile::rename(srcPath, dstPath);
+            }
+
+            if (m_currentLibraryPath.startsWith(oldDir + "/")) {
+                QString fileName = QFileInfo(m_currentLibraryPath).fileName();
+                m_currentLibraryPath = newDir + "/" + fileName;
+                ui->lblPath->setText(QString("Current library file used : %1").arg(m_currentLibraryPath));
+            }
+
+            QString newFactoryPath = newDir + "/factory.gm40";
+            if (!QFile::exists(newFactoryPath) && QFile::copy(":/factory.gm40", newFactoryPath)) {
+                QFile::setPermissions(newFactoryPath,
+                                      QFileDevice::ReadOwner | QFileDevice::WriteOwner |
+                                          QFileDevice::ReadGroup | QFileDevice::ReadOther);
+            }
+
+            QString fallbackDir = QDir::homePath() + "/.config/Hughes&Kettner";
+            QDir().mkpath(fallbackDir);
+            QSettings ptr(fallbackDir + "/.location", QSettings::IniFormat);
+            ptr.setValue("defaultDir", newDir);
+            ptr.sync();
+
+            if (oldDir != fallbackDir) {
+                QDir().rmdir(oldDir);
+            }
+        }
+
+        // 2. Sauvegarde les réglages dans GM40Remote.conf du répertoire actif
+        QSettings settings(settingsFilePath(), QSettings::IniFormat);
         settings.setValue("midi/channel", m_midiChannel);
         settings.setValue("global/powerSoak", m_globalPowerSoak);
         settings.setValue("global/powerEq", m_globalPowerEq);
+        if (!m_currentLibraryPath.isEmpty() && !m_currentLibraryPath.startsWith(":/")) {
+            settings.setValue("paths/lastLibraryFile", m_currentLibraryPath);
+        }
+        settings.sync();
 
         sendSystemConfig();
 
         QString chText = (m_midiChannel == -1) ? "OMNI" : QString::number(m_midiChannel + 1);
-        ui->midiLog->appendHtml(QString("<font color='#45e28a'>⚙️ Settings saved (MIDI: %1 | Global Soak: %2 | Global EQ: %3)</font>")
+        ui->midiLog->appendHtml(QString("<font color='#45e28a'>⚙️ Settings &amp; files moved to %1 (MIDI: %2 | Global Soak: %3 | Global EQ: %4)</font>")
+                                    .arg(defaultLibraryDir())
                                     .arg(chText)
                                     .arg(m_globalPowerSoak ? "ON" : "OFF")
                                     .arg(m_globalPowerEq ? "ON" : "OFF"));
     }
 }
+
 
 
 
@@ -768,15 +835,13 @@ void MainWindow::refreshPorts()
     snd_seq_close(scanner);
 
     // Restauration des derniers ports MIDI utilisés
-    QSettings settings("HughesKettner", "GM40Remote");
+    QSettings settings(settingsFilePath(), QSettings::IniFormat);
     QString savedIn  = settings.value("midi/inputPortName").toString();
     QString savedOut = settings.value("midi/outputPortName").toString();
 
     auto restoreCombo = [](QComboBox *combo, const QString &savedText) {
         if (savedText.isEmpty()) return;
-        // 1. Recherche exacte (ex. "20:0 — UM-ONE MIDI 1")
         int idx = combo->findText(savedText);
-        // 2. Si le numéro ALSA a changé (ex. 24:0 au lieu de 20:0), recherche par le nom après "—"
         if (idx < 0 && savedText.contains("—")) {
             QString deviceName = savedText.section("—", 1).trimmed();
             for (int i = 0; i < combo->count(); ++i) {
@@ -794,6 +859,7 @@ void MainWindow::refreshPorts()
 
     ui->midiLog->appendHtml("<font color='#45e28a'>🔄 Physical MIDI ports refreshed.</font>");
 }
+
 
 
 
@@ -860,7 +926,7 @@ void MainWindow::connectMidi()
     }
 
     // Sauvegarde des ports MIDI sélectionnés dans GM40Remote.conf
-    QSettings settings("HughesKettner", "GM40Remote");
+    QSettings settings(settingsFilePath(), QSettings::IniFormat);
     settings.setValue("midi/inputPortName", ui->inputCombo->currentText());
     settings.setValue("midi/outputPortName", ui->outputCombo->currentText());
 
@@ -876,9 +942,7 @@ void MainWindow::connectMidi()
     QTimer::singleShot(100, this, [this]() {
         requestAmpState();
 
-        QSettings settings("HughesKettner", "GM40Remote");
-        QString configDir  = QFileInfo(settings.fileName()).absolutePath();
-        QString backupPath = configDir + "/backup_gm40.gm40";
+        QString backupPath = defaultLibraryDir() + "/backup_gm40.gm40";
 
         if (!QFile::exists(backupPath)) {
             ui->midiLog->appendHtml("<font color='#ffb52c'>ℹ️ First connection: importing all 128 presets from amplifier...</font>");
@@ -902,6 +966,7 @@ void MainWindow::connectMidi()
         }
     });
 }
+
 
 
 
@@ -1481,12 +1546,10 @@ void MainWindow::loadGm40File(const QString &filePath)
     updatePresetDisplay();
     ui->midiLog->appendHtml(QString("<font color='#45e28a'>📂 Library loaded: %1</font>").arg(filePath));
 
-    // Mémorise le fichier pour le recharger automatiquement au prochain démarrage
     if (!filePath.startsWith(":/")) {
-        QSettings("HughesKettner", "GM40Remote").setValue("paths/lastLibraryFile", filePath);
+        QSettings(settingsFilePath(), QSettings::IniFormat).setValue("paths/lastLibraryFile", filePath);
     }
 }
-
 
 
 
@@ -1530,11 +1593,11 @@ void MainWindow::saveGm40File(const QString &filePath)
     m_originalPresets = m_workingPresets;
     ui->lblCompStatus->setText("Original ●   Modified ○");
 
-    // Mémorise le fichier pour le recharger automatiquement au prochain démarrage
     if (!filePath.startsWith(":/")) {
-        QSettings("HughesKettner", "GM40Remote").setValue("paths/lastLibraryFile", filePath);
+        QSettings(settingsFilePath(), QSettings::IniFormat).setValue("paths/lastLibraryFile", filePath);
     }
 }
+
 
 
 
@@ -1783,7 +1846,7 @@ void MainWindow::openPresetSelectorDialog()
 
 void MainWindow::setupShortcuts()
 {
-    QSettings settings("HughesKettner", "GM40Remote");
+    QSettings settings(settingsFilePath(), QSettings::IniFormat);
     m_midiChannel     = settings.value("midi/channel", 0).toInt();
     m_globalPowerSoak = settings.value("global/powerSoak", false).toBool();
     m_globalPowerEq   = settings.value("global/powerEq", false).toBool();
@@ -1812,6 +1875,10 @@ void MainWindow::setupShortcuts()
     applyShortcuts();
 }
 
+
+
+
+
 void MainWindow::applyShortcuts()
 {
     for (auto it = m_shortcutObjects.begin(); it != m_shortcutObjects.end(); ++it) {
@@ -1830,6 +1897,10 @@ void MainWindow::applyShortcuts()
 }
 
 
+
+
+
+
 void MainWindow::openShortcutsDialog()
 {
     ShortcutsDialog dlg(m_shortcuts, this);
@@ -1837,13 +1908,14 @@ void MainWindow::openShortcutsDialog()
         m_shortcuts = dlg.shortcuts();
         applyShortcuts();
 
-        QSettings settings("HughesKettner", "GM40Remote");
+        QSettings settings(settingsFilePath(), QSettings::IniFormat);
         for (auto it = m_shortcuts.begin(); it != m_shortcuts.end(); ++it) {
             settings.setValue("shortcuts/" + it.key(), it.value());
         }
         ui->midiLog->appendHtml("<font color='#45e28a'>⌨️ Keyboard shortcuts updated.</font>");
     }
 }
+
 
 
 
@@ -1942,8 +2014,8 @@ void MainWindow::startFullBackup(bool askFilePath)
                         ui->midiLog->appendHtml("<font color='#ff4d4d'>❌ Backup failed: no response from amplifier (check power and cables).</font>");
                         if (askFilePath) {
                             QMessageBox::warning(this, "Backup Failed",
-                                                       "The amplifier did not respond.\n"
-                                                       "Please ensure it is powered on and both MIDI IN and OUT cables are connected.");
+                                                 "The amplifier did not respond.\n"
+                                                 "Please ensure it is powered on and both MIDI IN and OUT cables are connected.");
                         }
                         return;
                     }
@@ -1954,25 +2026,24 @@ void MainWindow::startFullBackup(bool askFilePath)
                                                 .arg(m_backupReceivedCount));
 
                     if (askFilePath) {
-                        // Backup manuel : ouvre la boîte de dialogue pour choisir le fichier
+                        // Backup manuel : ouvre la boîte de dialogue dans le répertoire par défaut
                         QString file = QFileDialog::getSaveFileName(this, "Save Amplifier Backup",
-                                                                    "backup_gm40.gm40", "GM40 Files (*.gm40)");
+                                                                    defaultLibraryDir() + "/backup_gm40.gm40",
+                                                                    "GM40 Files (*.gm40)");
                         if (!file.isEmpty()) {
                             if (!file.endsWith(".gm40", Qt::CaseInsensitive)) file += ".gm40";
                             saveGm40File(file);
                         }
                     } else {
                         // Backup automatique initial : sauvegarde dans ~/.config/HughesKettner/
-                        QSettings settings("HughesKettner", "GM40Remote");
-                        QString configDir = QFileInfo(settings.fileName()).absolutePath();
-                        QDir().mkpath(configDir);
-                        saveGm40File(configDir + "/backup_gm40.gm40");
+                        saveGm40File(defaultLibraryDir() + "/backup_gm40.gm40");
                     }
                 });
             }
         });
     }
 }
+
 
 
 
@@ -2196,12 +2267,9 @@ void MainWindow::switchToPreset(int targetPreset)
         if (reply == QMessageBox::Yes) {
             m_workingPresets[m_currentPreset] = modifiedData;
 
-            QSettings settings("HughesKettner", "GM40Remote");
-            QString configDir  = QFileInfo(settings.fileName()).absolutePath();
-            QDir().mkpath(configDir);
             QString targetFile = (!m_currentLibraryPath.isEmpty() && !m_currentLibraryPath.startsWith(":/"))
                                      ? m_currentLibraryPath
-                                     : (configDir + "/backup_gm40.gm40");
+                                     : (defaultLibraryDir() + "/backup_gm40.gm40");
 
             saveGm40File(targetFile);
 

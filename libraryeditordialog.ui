@@ -1514,18 +1514,56 @@ QGroupBox[active=&quot;true&quot;]::title {
      </item>
     </layout>
    </item>
-
-<item>
- <widget class="QDialogButtonBox" name="buttonBox">
-  <property name="standardButtons">
-   <set>QDialogButtonBox::StandardButton::Close</set>
-  </property>
+   <item>
+    <layout class="QHBoxLayout" name="bottomBarLayout">
+     <item>
+      <spacer name="horizontalSpacer">
+       <property name="orientation">
+        <enum>Qt::Orientation::Horizontal</enum>
+       </property>
+       <property name="sizeHint" stdset="0">
+        <size>
+         <width>40</width>
+         <height>20</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QPushButton" name="btnCreateNewLib">
+       <property name="text">
+        <string>Create New Library...</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QDialogButtonBox" name="buttonBox">
+       <property name="standardButtons">
+        <set>QDialogButtonBox::StandardButton::Close</set>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+  </layout>
  </widget>
-</item>
-</layout>
-</widget>
-<resources/>
-<connections>
-<connection><sender>buttonBox</sender><signal>rejected()</signal><receiver>LibraryEditorDialog</receiver><slot>reject()</slot></connection>
-</connections>
+ <resources/>
+ <connections>
+  <connection>
+   <sender>buttonBox</sender>
+   <signal>rejected()</signal>
+   <receiver>LibraryEditorDialog</receiver>
+   <slot>reject()</slot>
+   <hints>
+    <hint type="sourcelabel">
+     <x>20</x>
+     <y>20</y>
+    </hint>
+    <hint type="destinationlabel">
+     <x>20</x>
+     <y>20</y>
+    </hint>
+   </hints>
+  </connection>
+ </connections>
 </ui>

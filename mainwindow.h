@@ -232,6 +232,21 @@ private:
     void applyShortcuts();
     void openShortcutsDialog();
 
+    //gestion du répertoire par défaut
+    QString defaultLibraryDir() const {
+        QString fallbackDir = QDir::homePath() + "/.config/Hughes&Kettner";
+        QSettings ptr(fallbackDir + "/.location", QSettings::IniFormat);
+        QString dir = ptr.value("defaultDir", fallbackDir).toString();
+        if (dir.isEmpty()) dir = fallbackDir;
+        QDir().mkpath(dir);
+        return dir;
+    }
+
+    QString settingsFilePath() const {
+        return defaultLibraryDir() + "/GM40Remote.conf";
+    }
+
+
     // Gestion des presets .gm40
     void initDefaultPresets();
     void loadGm40File(const QString &filePath);

@@ -19,6 +19,18 @@ typedef QVector<PresetData> PresetList;
 typedef QList<int> IntList;
 typedef QList<QListWidgetItem*> ItemList;
 
+static QString getDefaultDir()
+{
+    QString fallbackDir = QDir::homePath() + "/.config/Hughes&Kettner";
+    QSettings settings("Hughes&Kettner", "GM40Remote");
+    QString dir = settings.value("paths/defaultDir", fallbackDir).toString();
+    if (dir.isEmpty()) dir = fallbackDir;
+    QDir().mkpath(dir);
+    return dir;
+}
+
+
+
 LibraryEditorDialog::LibraryEditorDialog(const QVector<PresetData> &initialPresets,
                                          const QString &activeLibraryPath,
                                          QWidget *parent)
@@ -102,6 +114,8 @@ LibraryEditorDialog::LibraryEditorDialog(const QVector<PresetData> &initialPrese
             if (ui->chkAutoAudition->isChecked()) emit auditionPresetRequested(m_rightPresets[row]);
         }
     });
+
+    connect(ui->btnCreateNewLib, &QPushButton::clicked, this, &LibraryEditorDialog::onCreateNewLibrary);
 
     setActiveSide(Side::Left);
     if (!m_leftPresets.isEmpty())  updateInspector(true,  m_leftPresets.first());
@@ -274,6 +288,116 @@ void LibraryEditorDialog::refreshList(QListWidget *listWidget, PresetList &prese
     if (searchBox && !searchBox->text().isEmpty()) emit searchBox->textChanged(searchBox->text());
 }
 
+void LibraryEditorDialog::onCreateNewLibrary()
+{
+    QString defaultDir = getDefaultDir();
+
+    // 1. Boîte de choix du modèle de création
+    QMessageBox box(this);
+    box.setWindowTitle("Create New Library");
+    box.setIcon(QMessageBox::Question);
+    box.setText("How do you want to create the new library?");
+
+    QPushButton *btnEmpty    = box.addButton("Create New Empty Library", QMessageBox::ActionRole);
+    QPushButton *btnExisting = box.addButton("Copy Existing Library",    QMessageBox::ActionRole);
+    QPushButton *btnFactory  = box.addButton("Copy Factory Library",     QMessageBox::ActionRole);
+    QPushButton *btnCancel   = box.addButton(QMessageBox::Cancel);
+
+    box.exec();
+    QAbstractButton *clicked = box.clickedButton();
+    if (!clicked || clicked == btnCancel) return;
+
+    PresetList newPresets(128);
+
+    // 2. Préparation des 128 presets selon l'option choisie
+    if (clicked == btnEmpty) {
+        for (int i = 0; i < 128; ++i) {
+            PresetData def;
+            def.number = i + 1;
+            def.name = "Empty Preset";
+            def.gain = 80;
+            def.volume = 128;
+            def.bass = 128;
+            def.mid = 128;
+            def.treble = 128;
+            def.resonance = 128;
+            def.presence = 128;
+            def.channelType = 0;
+            def.powerSoak = 32;
+            newPresets[i] = def;
+        }
+    } else if (clicked == btnExisting) {
+        QString srcFile = QFileDialog::getOpenFileName(this, "Select Existing Library to Copy",
+                                                       defaultDir, "GM40 Files (*.gm40)");
+        if (srcFile.isEmpty()) return;
+        if (!loadGm40FromFile(srcFile, newPresets)) {
+            QMessageBox::warning(this, "Error", "Unable to read the selected .gm40 file.");
+            return;
+        }
+    } else if (clicked == btnFactory) {
+        if (!loadGm40FromFile(":/factory.gm40", newPresets)) {
+            QMessageBox::warning(this, "Error", "Unable to load factory presets.");
+            return;
+        }
+    }
+
+    // 3. Choix du nom et de l'emplacement du nouveau fichier dans le répertoire par défaut
+    QString destFile = QFileDialog::getSaveFileName(this, "Save New Library As",
+                                                    defaultDir + "/new_library.gm40",
+                                                    "GM40 Files (*.gm40)");
+    if (destFile.isEmpty()) return;
+    if (!destFile.endsWith(".gm40", Qt::CaseInsensitive)) destFile += ".gm40";
+
+    if (!saveGm40ToFile(destFile, newPresets)) {
+        QMessageBox::warning(this, "Error", "Unable to write the new library file.");
+        return;
+    }
+
+    // 4. Demande où ouvrir la nouvelle librairie
+    QMessageBox openBox(this);
+    openBox.setWindowTitle("Open New Library");
+    openBox.setIcon(QMessageBox::Question);
+    openBox.setText(QString("Library created:\n%1\n\nWhere do you want to open it?").arg(destFile));
+
+    QPushButton *btnOpenA  = openBox.addButton("Open new library in Inspector A",      QMessageBox::ActionRole);
+    QPushButton *btnOpenB  = openBox.addButton("Open new library in Inspector B",      QMessageBox::ActionRole);
+    QPushButton *btnNoOpen = openBox.addButton("Do not open new library in Inspector", QMessageBox::RejectRole);
+
+    openBox.exec();
+    QAbstractButton *choice = openBox.clickedButton();
+    if (!choice || choice == btnNoOpen) return;
+
+    if (choice == btnOpenA) {
+        if (m_leftDirty) {
+            if (QMessageBox::question(this, "Modifications non enregistrées",
+                                      "Library A contient des modifications non enregistrées. Continuer et écraser ?") != QMessageBox::Yes) {
+                return;
+            }
+        }
+        m_leftPresets = newPresets;
+        m_leftPath = destFile;
+        markModified(true, false);
+        refreshList(ui->listLeft, m_leftPresets, ui->searchLeft);
+        setActiveSide(Side::Left);
+        emit librarySaved(m_leftPresets, m_leftPath);
+    } else if (choice == btnOpenB) {
+        if (m_rightDirty) {
+            if (QMessageBox::question(this, "Modifications non enregistrées",
+                                      "Library B contient des modifications non enregistrées. Continuer et écraser ?") != QMessageBox::Yes) {
+                return;
+            }
+        }
+        m_rightPresets = newPresets;
+        m_rightPath = destFile;
+        markModified(false, false);
+        refreshList(ui->listRight, m_rightPresets, ui->searchRight);
+        setActiveSide(Side::Right);
+    }
+}
+
+
+
+
 void LibraryEditorDialog::onOpenFile(bool isLeft)
 {
     if (isLeft ? m_leftDirty : m_rightDirty) {
@@ -282,16 +406,23 @@ void LibraryEditorDialog::onOpenFile(bool isLeft)
             return;
     }
 
-    QString file = QFileDialog::getOpenFileName(this, isLeft ? "Open Library A" : "Open Library B", QDir::homePath(), "GM40 Files (*.gm40)");
+    QString file = QFileDialog::getOpenFileName(this,
+                                                isLeft ? "Open Library A" : "Open Library B",
+                                                getDefaultDir(),
+                                                "GM40 Files (*.gm40)");
     if (file.isEmpty()) return;
+
     PresetList &target = isLeft ? m_leftPresets : m_rightPresets;
     if (loadGm40FromFile(file, target)) {
         (isLeft ? m_leftPath : m_rightPath) = file;
         markModified(isLeft, false);
         refreshList(isLeft ? ui->listLeft : ui->listRight, target, isLeft ? ui->searchLeft : ui->searchRight);
         setActiveSide(isLeft ? Side::Left : Side::Right);
-    } else QMessageBox::warning(this, "Error", "Unable to read the selected .gm40 file.");
+    } else {
+        QMessageBox::warning(this, "Error", "Unable to read the selected .gm40 file.");
+    }
 }
+
 
 
 
@@ -309,11 +440,18 @@ void LibraryEditorDialog::onSaveFile(bool isLeft)
     } else QMessageBox::warning(this, "Error", "Unable to write to file.");
 }
 
+
+
 void LibraryEditorDialog::onSaveAsFile(bool isLeft)
 {
-    QString file = QFileDialog::getSaveFileName(this, "Save Library As", isLeft ? "library_A.gm40" : "library_B.gm40", "GM40 Files (*.gm40)");
+    QString defaultPath = getDefaultDir() + (isLeft ? "/library_A.gm40" : "/library_B.gm40");
+    QString file = QFileDialog::getSaveFileName(this,
+                                                "Save Library As",
+                                                defaultPath,
+                                                "GM40 Files (*.gm40)");
     if (file.isEmpty()) return;
     if (!file.endsWith(".gm40", Qt::CaseInsensitive)) file += ".gm40";
+
     const PresetList &presets = isLeft ? m_leftPresets : m_rightPresets;
     if (saveGm40ToFile(file, presets)) {
         (isLeft ? m_leftPath : m_rightPath) = file;
@@ -322,8 +460,11 @@ void LibraryEditorDialog::onSaveAsFile(bool isLeft)
         QMessageBox::information(this, "Saved",
                                  isLeft ? QString("Library A exported and synchronized with the amp:\n%1").arg(file)
                                         : QString("Library B exported to:\n%1").arg(file));
+    } else {
+        QMessageBox::warning(this, "Error", "Unable to write to file.");
     }
 }
+
 
 
 void LibraryEditorDialog::onTransferPresets(bool leftToRight)
