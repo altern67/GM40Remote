@@ -1,0 +1,1569 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>LibraryEditorDialog</class>
+ <widget class="QDialog" name="LibraryEditorDialog">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>1540</width>
+    <height>680</height>
+   </rect>
+  </property>
+  <property name="font">
+   <font>
+    <bold>false</bold>
+   </font>
+  </property>
+  <property name="windowTitle">
+   <string>Dual Library Editor — GM40 Remote</string>
+  </property>
+  <property name="styleSheet">
+   <string>/* Géométrie identique pour TOUS les QGroupBox afin d'éviter tout décalage */
+QGroupBox {
+  border: 1px solid #3a404c;
+  border-radius: 5px;
+  margin-top: 8px;
+  padding-top: 6px;
+}
+QGroupBox::title {
+  color: #9aa5b4;
+  subcontrol-origin: margin;
+  subcontrol-position: top center;
+  padding: 0 6px;
+}
+
+/* Cadre Actions toujours en bleu */
+QGroupBox#actionsGroup {
+  border: 1px solid #168de0;
+}
+QGroupBox#actionsGroup::title {
+  color: #168de0;
+}
+
+/* Cadre actif (Library A ou Library B) en bleu, sans changer les marges */
+QGroupBox[active=&quot;true&quot;] {
+  border: 1px solid #168de0;
+}
+QGroupBox[active=&quot;true&quot;]::title {
+  color: #168de0;
+}</string>
+  </property>
+  <layout class="QVBoxLayout" name="mainLayout">
+   <item>
+    <layout class="QHBoxLayout" name="columnsLayout" stretch="3,4,2,4,3">
+     <item>
+      <widget class="QGroupBox" name="inspLeftGroup">
+       <property name="minimumSize">
+        <size>
+         <width>250</width>
+         <height>0</height>
+        </size>
+       </property>
+       <property name="maximumSize">
+        <size>
+         <width>300</width>
+         <height>16777215</height>
+        </size>
+       </property>
+       <property name="title">
+        <string>Inspector — Library A</string>
+       </property>
+       <property name="active" stdset="0">
+        <bool>true</bool>
+       </property>
+       <layout class="QVBoxLayout" name="inspLeftLayout">
+        <property name="spacing">
+         <number>6</number>
+        </property>
+        <item>
+         <widget class="QLabel" name="lblLeftHeader">
+          <property name="styleSheet">
+           <string>QLabel { font-size: 13px; font-weight: bold; color: #e0e6ed; }</string>
+          </property>
+          <property name="text">
+           <string>#001 — Preset</string>
+          </property>
+          <property name="wordWrap">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="lblLeftBadges">
+          <property name="styleSheet">
+           <string>QLabel { background-color: #1e2229; color: #cfd8e3; border: 1px solid #3a404c; border-radius: 5px; padding: 6px 8px; font-size: 11px; }</string>
+          </property>
+          <property name="text">
+           <string>Channel: Clean • Soak: 40W</string>
+          </property>
+          <property name="wordWrap">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <layout class="QGridLayout" name="gridLeft" columnstretch="0,1,0">
+          <property name="horizontalSpacing">
+           <number>6</number>
+          </property>
+          <property name="verticalSpacing">
+           <number>5</number>
+          </property>
+          <item row="0" column="0" colspan="3">
+           <widget class="QLabel" name="secLeft1">
+            <property name="styleSheet">
+             <string>QLabel { color: #f39c12; font-size: 11px; font-weight: bold; margin-top: 6px; }</string>
+            </property>
+            <property name="text">
+             <string>PREAMP &amp; MASTER</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="l1">
+            <property name="text">
+             <string>Gain</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <widget class="QProgressBar" name="barLeftGain">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #e67e22; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="2">
+           <widget class="QLabel" name="valLeftGain">
+            <property name="minimumSize">
+             <size>
+              <width>48</width>
+              <height>0</height>
+             </size>
+            </property>
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="0">
+           <widget class="QLabel" name="l2">
+            <property name="text">
+             <string>Volume</string>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="1">
+           <widget class="QProgressBar" name="barLeftVolume">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #e67e22; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="2">
+           <widget class="QLabel" name="valLeftVolume">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="3" column="0" colspan="3">
+           <widget class="QLabel" name="secLeft2">
+            <property name="styleSheet">
+             <string>QLabel { color: #3498db; font-size: 11px; font-weight: bold; margin-top: 6px; }</string>
+            </property>
+            <property name="text">
+             <string>EQUALIZER &amp; POWER AMP</string>
+            </property>
+           </widget>
+          </item>
+          <item row="4" column="0">
+           <widget class="QLabel" name="l3">
+            <property name="text">
+             <string>Bass</string>
+            </property>
+           </widget>
+          </item>
+          <item row="4" column="1">
+           <widget class="QProgressBar" name="barLeftBass">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #2b90d9; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="4" column="2">
+           <widget class="QLabel" name="valLeftBass">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="5" column="0">
+           <widget class="QLabel" name="l4">
+            <property name="text">
+             <string>Mid</string>
+            </property>
+           </widget>
+          </item>
+          <item row="5" column="1">
+           <widget class="QProgressBar" name="barLeftMid">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #2b90d9; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="5" column="2">
+           <widget class="QLabel" name="valLeftMid">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="6" column="0">
+           <widget class="QLabel" name="l5">
+            <property name="text">
+             <string>Treble</string>
+            </property>
+           </widget>
+          </item>
+          <item row="6" column="1">
+           <widget class="QProgressBar" name="barLeftTreble">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #2b90d9; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="6" column="2">
+           <widget class="QLabel" name="valLeftTreble">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="7" column="0">
+           <widget class="QLabel" name="l6">
+            <property name="text">
+             <string>Resonance</string>
+            </property>
+           </widget>
+          </item>
+          <item row="7" column="1">
+           <widget class="QProgressBar" name="barLeftResonance">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #3498db; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="7" column="2">
+           <widget class="QLabel" name="valLeftResonance">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="8" column="0">
+           <widget class="QLabel" name="l7">
+            <property name="text">
+             <string>Presence</string>
+            </property>
+           </widget>
+          </item>
+          <item row="8" column="1">
+           <widget class="QProgressBar" name="barLeftPresence">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #3498db; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="8" column="2">
+           <widget class="QLabel" name="valLeftPresence">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="9" column="0" colspan="3">
+           <widget class="QLabel" name="secLeft3">
+            <property name="styleSheet">
+             <string>QLabel { color: #2ecc71; font-size: 11px; font-weight: bold; margin-top: 6px; }</string>
+            </property>
+            <property name="text">
+             <string>REVERB &amp; DELAY</string>
+            </property>
+           </widget>
+          </item>
+          <item row="10" column="0">
+           <widget class="QLabel" name="l8">
+            <property name="text">
+             <string>Reverb</string>
+            </property>
+           </widget>
+          </item>
+          <item row="10" column="1">
+           <widget class="QProgressBar" name="barLeftReverb">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #2ecc71; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="10" column="2">
+           <widget class="QLabel" name="valLeftReverb">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="11" column="0">
+           <widget class="QLabel" name="l9">
+            <property name="text">
+             <string>Delay Lvl</string>
+            </property>
+           </widget>
+          </item>
+          <item row="11" column="1">
+           <widget class="QProgressBar" name="barLeftDelayLevel">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #1abc9c; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="11" column="2">
+           <widget class="QLabel" name="valLeftDelayLevel">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="12" column="0">
+           <widget class="QLabel" name="l10">
+            <property name="text">
+             <string>Delay Time</string>
+            </property>
+           </widget>
+          </item>
+          <item row="12" column="1">
+           <widget class="QProgressBar" name="barLeftDelayTime">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #1abc9c; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="12" column="2">
+           <widget class="QLabel" name="valLeftDelayTime">
+            <property name="text">
+             <string>51 ms</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="13" column="0">
+           <widget class="QLabel" name="l11">
+            <property name="text">
+             <string>Delay FB</string>
+            </property>
+           </widget>
+          </item>
+          <item row="13" column="1">
+           <widget class="QProgressBar" name="barLeftDelayFb">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #1abc9c; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="13" column="2">
+           <widget class="QLabel" name="valLeftDelayFb">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="14" column="0" colspan="3">
+           <widget class="QLabel" name="lblLeftModType">
+            <property name="styleSheet">
+             <string>QLabel { color: #b388eb; font-size: 11px; font-weight: bold; margin-top: 6px; }</string>
+            </property>
+            <property name="text">
+             <string>MODULATION — CHORUS</string>
+            </property>
+           </widget>
+          </item>
+          <item row="15" column="0">
+           <widget class="QLabel" name="l12">
+            <property name="text">
+             <string>Mod Int.</string>
+            </property>
+           </widget>
+          </item>
+          <item row="15" column="1">
+           <widget class="QProgressBar" name="barLeftModInt">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #9b59b6; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="15" column="2">
+           <widget class="QLabel" name="valLeftModInt">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="16" column="0">
+           <widget class="QLabel" name="l13">
+            <property name="text">
+             <string>Mod Rate</string>
+            </property>
+           </widget>
+          </item>
+          <item row="16" column="1">
+           <widget class="QProgressBar" name="barLeftModRate">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #9b59b6; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>63</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="16" column="2">
+           <widget class="QLabel" name="valLeftModRate">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <spacer name="spInspL">
+          <property name="orientation">
+           <enum>Qt::Orientation::Vertical</enum>
+          </property>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>20</width>
+            <height>40</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
+       </layout>
+      </widget>
+     </item>
+     <item>
+      <widget class="QGroupBox" name="leftGroup">
+       <property name="font">
+        <font>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="title">
+        <string>Library A (Active / Left)</string>
+       </property>
+       <property name="active" stdset="0">
+        <bool>true</bool>
+       </property>
+       <layout class="QVBoxLayout" name="leftLayout">
+        <item>
+         <layout class="QHBoxLayout" name="leftTopBar">
+          <item>
+           <widget class="QLabel" name="lblLeftPath">
+            <property name="text">
+             <string>File: Unsaved</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btnOpenLeft">
+            <property name="text">
+             <string>Open .gm40...</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <widget class="QLineEdit" name="searchLeft">
+          <property name="placeholderText">
+           <string>Filter Library A presets...</string>
+          </property>
+          <property name="clearButtonEnabled">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QListWidget" name="listLeft">
+          <property name="dragEnabled">
+           <bool>true</bool>
+          </property>
+          <property name="dragDropMode">
+           <enum>QAbstractItemView::DragDropMode::DragDrop</enum>
+          </property>
+          <property name="selectionMode">
+           <enum>QAbstractItemView::SelectionMode::ExtendedSelection</enum>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <layout class="QHBoxLayout" name="leftBottomBtns">
+          <item>
+           <widget class="QPushButton" name="btnSaveLeft">
+            <property name="text">
+             <string>Save</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btnSaveAsLeft">
+            <property name="text">
+             <string>Save As...</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+       </layout>
+      </widget>
+     </item>
+     <item>
+      <widget class="QGroupBox" name="actionsGroup">
+       <property name="font">
+        <font>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="title">
+        <string>Preset actions</string>
+       </property>
+       <property name="alignment">
+        <set>Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignTop</set>
+       </property>
+       <layout class="QVBoxLayout" name="actionsLayout">
+        <item>
+         <widget class="QPushButton" name="btnCopyLeftToRight">
+          <property name="text">
+           <string>Copy A --&gt; B</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="btnCopyRightToLeft">
+          <property name="text">
+           <string>Copy A &lt;-- B</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="spacer1">
+          <property name="orientation">
+           <enum>Qt::Orientation::Vertical</enum>
+          </property>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>20</width>
+            <height>15</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QLabel" name="lblActiveTarget">
+          <property name="text">
+           <string>Target: Library A (Left)</string>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignmentFlag::AlignCenter</set>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="btnCopyInternal">
+          <property name="text">
+           <string>Copy to Slot...</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="btnSwapInternal">
+          <property name="text">
+           <string>Swap with Slot...</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="btnMoveUp">
+          <property name="text">
+           <string>Move Up ▲</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="btnMoveDown">
+          <property name="text">
+           <string>Move Down ▼</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="btnRename">
+          <property name="text">
+           <string>Rename...</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="btnInitPreset">
+          <property name="text">
+           <string>Clear Preset (Empty)</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="verticalSpacer">
+          <property name="orientation">
+           <enum>Qt::Orientation::Vertical</enum>
+          </property>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>20</width>
+            <height>40</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QPushButton" name="btnAudition">
+          <property name="text">
+           <string>🔊 Audition on Amp</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="chkAutoAudition">
+          <property name="toolTip">
+           <string>Automatically send the selected preset to the amplifier when clicked</string>
+          </property>
+          <property name="text">
+           <string>Auto-Audition on click</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="spacerBottom">
+          <property name="orientation">
+           <enum>Qt::Orientation::Vertical</enum>
+          </property>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>20</width>
+            <height>40</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
+       </layout>
+      </widget>
+     </item>
+     <item>
+      <widget class="QGroupBox" name="rightGroup">
+       <property name="title">
+        <string>Library B (Secondary / Right)</string>
+       </property>
+       <layout class="QVBoxLayout" name="rightLayout">
+        <item>
+         <layout class="QHBoxLayout" name="rightTopBar">
+          <item>
+           <widget class="QLabel" name="lblRightPath">
+            <property name="text">
+             <string>File: Factory Bank</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btnOpenRight">
+            <property name="text">
+             <string>Open .gm40...</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <widget class="QLineEdit" name="searchRight">
+          <property name="placeholderText">
+           <string>Filter Library B presets...</string>
+          </property>
+          <property name="clearButtonEnabled">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QListWidget" name="listRight">
+          <property name="dragEnabled">
+           <bool>true</bool>
+          </property>
+          <property name="dragDropMode">
+           <enum>QAbstractItemView::DragDropMode::DragDrop</enum>
+          </property>
+          <property name="selectionMode">
+           <enum>QAbstractItemView::SelectionMode::ExtendedSelection</enum>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <layout class="QHBoxLayout" name="rightBottomBtns">
+          <item>
+           <widget class="QPushButton" name="btnSaveRight">
+            <property name="text">
+             <string>Save</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btnSaveAsRight">
+            <property name="text">
+             <string>Save As...</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+       </layout>
+      </widget>
+     </item>
+     <item>
+      <widget class="QGroupBox" name="inspRightGroup">
+       <property name="minimumSize">
+        <size>
+         <width>250</width>
+         <height>0</height>
+        </size>
+       </property>
+       <property name="maximumSize">
+        <size>
+         <width>300</width>
+         <height>16777215</height>
+        </size>
+       </property>
+       <property name="title">
+        <string>Inspector — Library B</string>
+       </property>
+       <layout class="QVBoxLayout" name="inspRightLayout">
+        <property name="spacing">
+         <number>6</number>
+        </property>
+        <item>
+         <widget class="QLabel" name="lblRightHeader">
+          <property name="styleSheet">
+           <string>QLabel { font-size: 13px; font-weight: bold; color: #e0e6ed; }</string>
+          </property>
+          <property name="text">
+           <string>#001 — Preset</string>
+          </property>
+          <property name="wordWrap">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="lblRightBadges">
+          <property name="styleSheet">
+           <string>QLabel { background-color: #1e2229; color: #cfd8e3; border: 1px solid #3a404c; border-radius: 5px; padding: 6px 8px; font-size: 11px; }</string>
+          </property>
+          <property name="text">
+           <string>Channel: Clean • Soak: 40W</string>
+          </property>
+          <property name="wordWrap">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <layout class="QGridLayout" name="gridRight" columnstretch="0,1,0">
+          <property name="horizontalSpacing">
+           <number>6</number>
+          </property>
+          <property name="verticalSpacing">
+           <number>5</number>
+          </property>
+          <item row="0" column="0" colspan="3">
+           <widget class="QLabel" name="secRight1">
+            <property name="styleSheet">
+             <string>QLabel { color: #f39c12; font-size: 11px; font-weight: bold; margin-top: 6px; }</string>
+            </property>
+            <property name="text">
+             <string>PREAMP &amp; MASTER</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="r1">
+            <property name="text">
+             <string>Gain</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <widget class="QProgressBar" name="barRightGain">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #e67e22; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="2">
+           <widget class="QLabel" name="valRightGain">
+            <property name="minimumSize">
+             <size>
+              <width>48</width>
+              <height>0</height>
+             </size>
+            </property>
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="0">
+           <widget class="QLabel" name="r2">
+            <property name="text">
+             <string>Volume</string>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="1">
+           <widget class="QProgressBar" name="barRightVolume">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #e67e22; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="2">
+           <widget class="QLabel" name="valRightVolume">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="3" column="0" colspan="3">
+           <widget class="QLabel" name="secRight2">
+            <property name="styleSheet">
+             <string>QLabel { color: #3498db; font-size: 11px; font-weight: bold; margin-top: 6px; }</string>
+            </property>
+            <property name="text">
+             <string>EQUALIZER &amp; POWER AMP</string>
+            </property>
+           </widget>
+          </item>
+          <item row="4" column="0">
+           <widget class="QLabel" name="r3">
+            <property name="text">
+             <string>Bass</string>
+            </property>
+           </widget>
+          </item>
+          <item row="4" column="1">
+           <widget class="QProgressBar" name="barRightBass">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #2b90d9; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="4" column="2">
+           <widget class="QLabel" name="valRightBass">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="5" column="0">
+           <widget class="QLabel" name="r4">
+            <property name="text">
+             <string>Mid</string>
+            </property>
+           </widget>
+          </item>
+          <item row="5" column="1">
+           <widget class="QProgressBar" name="barRightMid">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #2b90d9; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="5" column="2">
+           <widget class="QLabel" name="valRightMid">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="6" column="0">
+           <widget class="QLabel" name="r5">
+            <property name="text">
+             <string>Treble</string>
+            </property>
+           </widget>
+          </item>
+          <item row="6" column="1">
+           <widget class="QProgressBar" name="barRightTreble">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #2b90d9; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="6" column="2">
+           <widget class="QLabel" name="valRightTreble">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="7" column="0">
+           <widget class="QLabel" name="r6">
+            <property name="text">
+             <string>Resonance</string>
+            </property>
+           </widget>
+          </item>
+          <item row="7" column="1">
+           <widget class="QProgressBar" name="barRightResonance">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #3498db; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="7" column="2">
+           <widget class="QLabel" name="valRightResonance">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="8" column="0">
+           <widget class="QLabel" name="r7">
+            <property name="text">
+             <string>Presence</string>
+            </property>
+           </widget>
+          </item>
+          <item row="8" column="1">
+           <widget class="QProgressBar" name="barRightPresence">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #3498db; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="8" column="2">
+           <widget class="QLabel" name="valRightPresence">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="9" column="0" colspan="3">
+           <widget class="QLabel" name="secRight3">
+            <property name="styleSheet">
+             <string>QLabel { color: #2ecc71; font-size: 11px; font-weight: bold; margin-top: 6px; }</string>
+            </property>
+            <property name="text">
+             <string>REVERB &amp; DELAY</string>
+            </property>
+           </widget>
+          </item>
+          <item row="10" column="0">
+           <widget class="QLabel" name="r8">
+            <property name="text">
+             <string>Reverb</string>
+            </property>
+           </widget>
+          </item>
+          <item row="10" column="1">
+           <widget class="QProgressBar" name="barRightReverb">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #2ecc71; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="10" column="2">
+           <widget class="QLabel" name="valRightReverb">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="11" column="0">
+           <widget class="QLabel" name="r9">
+            <property name="text">
+             <string>Delay Lvl</string>
+            </property>
+           </widget>
+          </item>
+          <item row="11" column="1">
+           <widget class="QProgressBar" name="barRightDelayLevel">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #1abc9c; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="11" column="2">
+           <widget class="QLabel" name="valRightDelayLevel">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="12" column="0">
+           <widget class="QLabel" name="r10">
+            <property name="text">
+             <string>Delay Time</string>
+            </property>
+           </widget>
+          </item>
+          <item row="12" column="1">
+           <widget class="QProgressBar" name="barRightDelayTime">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #1abc9c; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="12" column="2">
+           <widget class="QLabel" name="valRightDelayTime">
+            <property name="text">
+             <string>51 ms</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="13" column="0">
+           <widget class="QLabel" name="r11">
+            <property name="text">
+             <string>Delay FB</string>
+            </property>
+           </widget>
+          </item>
+          <item row="13" column="1">
+           <widget class="QProgressBar" name="barRightDelayFb">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #1abc9c; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="13" column="2">
+           <widget class="QLabel" name="valRightDelayFb">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="14" column="0" colspan="3">
+           <widget class="QLabel" name="lblRightModType">
+            <property name="styleSheet">
+             <string>QLabel { color: #b388eb; font-size: 11px; font-weight: bold; margin-top: 6px; }</string>
+            </property>
+            <property name="text">
+             <string>MODULATION — CHORUS</string>
+            </property>
+           </widget>
+          </item>
+          <item row="15" column="0">
+           <widget class="QLabel" name="r12">
+            <property name="text">
+             <string>Mod Int.</string>
+            </property>
+           </widget>
+          </item>
+          <item row="15" column="1">
+           <widget class="QProgressBar" name="barRightModInt">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #9b59b6; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>255</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="15" column="2">
+           <widget class="QLabel" name="valRightModInt">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item row="16" column="0">
+           <widget class="QLabel" name="r13">
+            <property name="text">
+             <string>Mod Rate</string>
+            </property>
+           </widget>
+          </item>
+          <item row="16" column="1">
+           <widget class="QProgressBar" name="barRightModRate">
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>11</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string>QProgressBar { background-color: #1a1d24; border: 1px solid #323844; border-radius: 3px; } QProgressBar::chunk { background-color: #9b59b6; border-radius: 2px; }</string>
+            </property>
+            <property name="maximum">
+             <number>63</number>
+            </property>
+            <property name="textVisible">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="16" column="2">
+           <widget class="QLabel" name="valRightModRate">
+            <property name="text">
+             <string>0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <spacer name="spInspR">
+          <property name="orientation">
+           <enum>Qt::Orientation::Vertical</enum>
+          </property>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>20</width>
+            <height>40</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
+       </layout>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="bottomBarLayout">
+     <item>
+      <spacer name="horizontalSpacer">
+       <property name="orientation">
+        <enum>Qt::Orientation::Horizontal</enum>
+       </property>
+       <property name="sizeHint" stdset="0">
+        <size>
+         <width>40</width>
+         <height>20</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QPushButton" name="btnCreateNewLib">
+       <property name="text">
+        <string>Create New Library...</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QDialogButtonBox" name="buttonBox">
+       <property name="standardButtons">
+        <set>QDialogButtonBox::StandardButton::Close</set>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections>
+  <connection>
+   <sender>buttonBox</sender>
+   <signal>rejected()</signal>
+   <receiver>LibraryEditorDialog</receiver>
+   <slot>reject()</slot>
+   <hints>
+    <hint type="sourcelabel">
+     <x>20</x>
+     <y>20</y>
+    </hint>
+    <hint type="destinationlabel">
+     <x>20</x>
+     <y>20</y>
+    </hint>
+   </hints>
+  </connection>
+ </connections>
+</ui>
