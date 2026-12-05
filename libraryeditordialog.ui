@@ -7,7 +7,7 @@
     <x>0</x>
     <y>0</y>
     <width>1540</width>
-    <height>680</height>
+    <height>832</height>
    </rect>
   </property>
   <property name="font">
@@ -56,7 +56,7 @@ QGroupBox[active=&quot;true&quot;]::title {
       <widget class="QGroupBox" name="inspLeftGroup">
        <property name="minimumSize">
         <size>
-         <width>250</width>
+         <width>280</width>
          <height>0</height>
         </size>
        </property>
@@ -644,6 +644,12 @@ QGroupBox[active=&quot;true&quot;]::title {
      </item>
      <item>
       <widget class="QGroupBox" name="leftGroup">
+       <property name="minimumSize">
+        <size>
+         <width>370</width>
+         <height>0</height>
+        </size>
+       </property>
        <property name="font">
         <font>
          <bold>true</bold>
@@ -720,6 +726,12 @@ QGroupBox[active=&quot;true&quot;]::title {
      </item>
      <item>
       <widget class="QGroupBox" name="actionsGroup">
+       <property name="minimumSize">
+        <size>
+         <width>185</width>
+         <height>0</height>
+        </size>
+       </property>
        <property name="font">
         <font>
          <bold>true</bold>
@@ -812,6 +824,33 @@ QGroupBox[active=&quot;true&quot;]::title {
          </widget>
         </item>
         <item>
+         <spacer name="verticalSpacer_2">
+          <property name="orientation">
+           <enum>Qt::Orientation::Vertical</enum>
+          </property>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>20</width>
+            <height>40</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QPushButton" name="btnExportPreset">
+          <property name="text">
+           <string>Export Preset (.gmp)...</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="btnImportPreset">
+          <property name="text">
+           <string>Import Preset (.gmp)...</string>
+          </property>
+         </widget>
+        </item>
+        <item>
          <spacer name="verticalSpacer">
           <property name="orientation">
            <enum>Qt::Orientation::Vertical</enum>
@@ -859,6 +898,12 @@ QGroupBox[active=&quot;true&quot;]::title {
      </item>
      <item>
       <widget class="QGroupBox" name="rightGroup">
+       <property name="minimumSize">
+        <size>
+         <width>370</width>
+         <height>0</height>
+        </size>
+       </property>
        <property name="title">
         <string>Library B (Secondary / Right)</string>
        </property>
@@ -929,7 +974,7 @@ QGroupBox[active=&quot;true&quot;]::title {
       <widget class="QGroupBox" name="inspRightGroup">
        <property name="minimumSize">
         <size>
-         <width>250</width>
+         <width>280</width>
          <height>0</height>
         </size>
        </property>
@@ -1516,27 +1561,21 @@ QGroupBox[active=&quot;true&quot;]::title {
    </item>
    <item>
     <layout class="QHBoxLayout" name="bottomBarLayout">
-     <item>
-      <spacer name="horizontalSpacer">
-       <property name="orientation">
-        <enum>Qt::Orientation::Horizontal</enum>
+     <item alignment="Qt::AlignmentFlag::AlignLeft|Qt::AlignmentFlag::AlignVCenter">
+      <widget class="QPushButton" name="btnHelpLib">
+       <property name="text">
+        <string>Help</string>
        </property>
-       <property name="sizeHint" stdset="0">
-        <size>
-         <width>40</width>
-         <height>20</height>
-        </size>
-       </property>
-      </spacer>
+      </widget>
      </item>
-     <item>
+     <item alignment="Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignVCenter">
       <widget class="QPushButton" name="btnCreateNewLib">
        <property name="text">
         <string>Create New Library...</string>
        </property>
       </widget>
      </item>
-     <item>
+     <item alignment="Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter">
       <widget class="QDialogButtonBox" name="buttonBox">
        <property name="standardButtons">
         <set>QDialogButtonBox::StandardButton::Close</set>

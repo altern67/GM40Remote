@@ -13,6 +13,8 @@
 #include <cmath>
 #include <algorithm>
 #include <QStyle>
+#include <QTextBrowser>
+#include <QDialogButtonBox>
 
 
 typedef QVector<PresetData> PresetList;
@@ -87,6 +89,8 @@ LibraryEditorDialog::LibraryEditorDialog(const QVector<PresetData> &initialPrese
     connect(ui->btnMoveDown,     &QPushButton::clicked, this, &LibraryEditorDialog::onMoveDown);
     connect(ui->btnRename,       &QPushButton::clicked, this, &LibraryEditorDialog::onRename);
     connect(ui->btnInitPreset,   &QPushButton::clicked, this, &LibraryEditorDialog::onInitPreset);
+    connect(ui->btnExportPreset, &QPushButton::clicked, this, &LibraryEditorDialog::onExportPreset);
+    connect(ui->btnImportPreset, &QPushButton::clicked, this, &LibraryEditorDialog::onImportPreset);
 
     connect(ui->listLeft,  &QListWidget::itemDoubleClicked, this, [this]() { setActiveSide(Side::Left); onRename(); });
     connect(ui->listRight, &QListWidget::itemDoubleClicked, this, [this]() { setActiveSide(Side::Right); onRename(); });
@@ -116,6 +120,29 @@ LibraryEditorDialog::LibraryEditorDialog(const QVector<PresetData> &initialPrese
     });
 
     connect(ui->btnCreateNewLib, &QPushButton::clicked, this, &LibraryEditorDialog::onCreateNewLibrary);
+
+    connect(ui->btnHelpLib, &QPushButton::clicked, this, [this]() {
+        QDialog dlg(this);
+        dlg.setWindowTitle("User Guide — Dual Library Editor");
+        dlg.resize(780, 640);
+
+        auto *layout = new QVBoxLayout(&dlg);
+        auto *browser = new QTextBrowser(&dlg);
+        browser->setOpenExternalLinks(true);
+
+        QFile f(":/help.html");
+        if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            browser->setHtml(QString::fromUtf8(f.readAll()));
+            browser->scrollToAnchor("library-editor");
+        }
+        layout->addWidget(browser);
+
+        auto *btnBox = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
+        connect(btnBox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+        layout->addWidget(btnBox);
+
+        dlg.exec();
+    });
 
     setActiveSide(Side::Left);
     if (!m_leftPresets.isEmpty())  updateInspector(true,  m_leftPresets.first());
@@ -600,6 +627,136 @@ void LibraryEditorDialog::onInitPreset()
     markModified(m_activeSide == Side::Left, true);
     refreshList(list, presets, (m_activeSide == Side::Left) ? ui->searchLeft : ui->searchRight);
 }
+void LibraryEditorDialog::onExportPreset()
+{
+    QListWidget *list = activeListWidget();
+    PresetList &presets = activePresets();
+    int row = list->currentRow();
+    if (row < 0 || row >= presets.size()) return;
+
+    const PresetData &p = presets[row];
+
+    QString safeName = p.name;
+    safeName.replace(QRegularExpression("[^a-zA-Z0-9_-]"), "_");
+    if (safeName.isEmpty()) safeName = QString("Preset_%1").arg(row + 1);
+
+    QString file = QFileDialog::getSaveFileName(this,
+                                                "Export Single Preset",
+                                                getDefaultDir() + "/" + safeName + ".gmp",
+                                                "GM40 Single Preset (*.gmp)");
+    if (file.isEmpty()) return;
+    if (!file.endsWith(".gmp", Qt::CaseInsensitive)) file += ".gmp";
+
+    QFile outFile(file);
+    if (!outFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        QMessageBox::warning(this, "Export Error", "Unable to write preset file to disk.");
+        return;
+    }
+
+    QTextStream out(&outFile);
+    out << "[preset]\n"
+        << "name=" << p.name << "\n"
+        << "modIntensity=" << p.modIntensity << "\n"
+        << "powerSoak=" << p.powerSoak << "\n"
+        << "delayTime=" << p.delayTime << "\n"
+        << "channelType=" << p.channelType << "\n"
+        << "noiseGate=" << p.noiseGate << "\n"
+        << "channelBoost=" << p.channelBoost << "\n"
+        << "bass=" << p.bass << "\n"
+        << "mid=" << p.mid << "\n"
+        << "treble=" << p.treble << "\n"
+        << "modType=" << p.modType << "\n"
+        << "resonance=" << p.resonance << "\n"
+        << "presence=" << p.presence << "\n"
+        << "delayFeedback=" << p.delayFeedback << "\n"
+        << "volume=" << p.volume << "\n"
+        << "delayLevel=" << p.delayLevel << "\n"
+        << "gain=" << p.gain << "\n"
+        << "reverb=" << p.reverb << "\n"
+        << "fxLoop=" << p.fxLoop << "\n";
+
+    QMessageBox::information(this, "Export Preset",
+                             QString("Preset '%1' exported to:\n%2").arg(p.name, file));
+}
+
+void LibraryEditorDialog::onImportPreset()
+{
+    QListWidget *list = activeListWidget();
+    PresetList &presets = activePresets();
+    int row = list->currentRow();
+    if (row < 0 || row >= presets.size()) return;
+
+    QString file = QFileDialog::getOpenFileName(this,
+                                                "Import Single Preset",
+                                                getDefaultDir(),
+                                                "GM40 Single Preset (*.gmp)");
+    if (file.isEmpty()) return;
+
+    QString targetLib = (m_activeSide == Side::Left) ? "Library A" : "Library B";
+    if (QMessageBox::question(this,
+                              "Import Preset",
+                              QString("Overwrite %1 slot #%2 (%3) with '%4'?")
+                                  .arg(targetLib)
+                                  .arg(row + 1)
+                                  .arg(presets[row].name)
+                                  .arg(QFileInfo(file).fileName()),
+                              QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+
+    QFile inFile(file);
+    if (!inFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        QMessageBox::warning(this, "Import Error", "Unable to read the selected .gmp file.");
+        return;
+    }
+
+    PresetData imported = presets[row];
+    imported.number = row + 1;
+
+    QTextStream in(&inFile);
+    while (!in.atEnd()) {
+        QString line = in.readLine().trimmed();
+        if (line.isEmpty() || line == "[preset]") continue;
+        if (line.contains('=')) {
+            int eq = line.indexOf('=');
+            QString k = line.left(eq).trimmed();
+            QString valStr = line.mid(eq + 1).trimmed();
+            int v = valStr.toInt();
+
+            if (k == "name")               imported.name = valStr;
+            else if (k == "modIntensity")  imported.modIntensity = v;
+            else if (k == "powerSoak")     imported.powerSoak = v;
+            else if (k == "delayTime")     imported.delayTime = v;
+            else if (k == "channelType")   imported.channelType = v;
+            else if (k == "noiseGate")     imported.noiseGate = v;
+            else if (k == "channelBoost")  imported.channelBoost = v;
+            else if (k == "bass")          imported.bass = v;
+            else if (k == "mid")           imported.mid = v;
+            else if (k == "treble")        imported.treble = v;
+            else if (k == "modType")       imported.modType = v;
+            else if (k == "resonance")     imported.resonance = v;
+            else if (k == "presence")      imported.presence = v;
+            else if (k == "delayFeedback") imported.delayFeedback = v;
+            else if (k == "volume")        imported.volume = v;
+            else if (k == "delayLevel")    imported.delayLevel = v;
+            else if (k == "gain")          imported.gain = v;
+            else if (k == "reverb")        imported.reverb = v;
+            else if (k == "fxLoop")        imported.fxLoop = v;
+        }
+    }
+
+    presets[row] = imported;
+    bool isLeft = (m_activeSide == Side::Left);
+    markModified(isLeft, true);
+    refreshList(list, presets, isLeft ? ui->searchLeft : ui->searchRight);
+    list->setCurrentRow(row);
+    updateInspector(isLeft, presets[row]);
+
+    if (ui->chkAutoAudition->isChecked()) {
+        emit auditionPresetRequested(presets[row]);
+    }
+}
+
 bool LibraryEditorDialog::loadGm40FromFile(const QString &filePath, PresetList &targetList)
 {
     QFile file(filePath);

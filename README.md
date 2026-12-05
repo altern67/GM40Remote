@@ -22,9 +22,9 @@ A native Linux desktop control interface and preset library manager for the **Hu
 No compilation required! You can download the standalone Linux x86_64 AppImage directly from the https://github.com/altern67/GM40Remote/releases
 
 ```bash
-wget https://github.com/altern67/GM40Remote/releases/download/v0.7.1/GM40Remote-0.7.1-x86_64.AppImage
-chmod +x GM40Remote-0.7.1-x86_64.AppImage
-./GM40Remote-0.7.1-x86_64.AppImage
+wget https://github.com/altern67/GM40Remote/releases/download/v0.7.1/GM40Remote-0.8-x86_64.AppImage
+chmod +x GM40Remote-0.8-x86_64.AppImage
+./GM40Remote-0.8-x86_64.AppImage
 ```
 
 ## Build from source

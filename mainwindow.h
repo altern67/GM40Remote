@@ -44,6 +44,7 @@
 #include <QSettings>
 #include <QMap>
 #include <QDir>
+#include <QStyle>
 
 #include <alsa/asoundlib.h>
 
@@ -106,6 +107,8 @@ public:
 private:
     int m_pendingMax = 255;
 };
+
+
 
 // Remplace l'ancienne classe AmpRotarySelector
 class AmpRotarySelector : public QQuickWidget
@@ -256,6 +259,13 @@ private:
         return defaultLibraryDir() + "/GM40Remote.conf";
     }
 
+    void setLedActive(QLabel *led, bool active) {
+        if (!led) return;
+        led->setProperty("active", active);
+        led->style()->unpolish(led);
+        led->style()->polish(led);
+        led->update();
+    }
 
     // Gestion des presets .gm40
     void initDefaultPresets();

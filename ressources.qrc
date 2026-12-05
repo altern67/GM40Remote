@@ -13,5 +13,8 @@
         <file>fonts/DSEG7Classic-BoldItalic.ttf</file>
         <file>fonts/DSEG14Classic-BoldItalic.ttf</file>
         <file>img/icone.png</file>
+        <file>img/green-led.png</file>
+        <file>img/red-led.png</file>
+        <file>help.html</file>
     </qresource>
 </RCC>

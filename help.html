@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<style>
+  body { font-family: Sans-Serif; background-color: #161920; color: #e0e6ed; line-height: 1.55; padding: 16px; }
+  h1 { color: #168de0; border-bottom: 1px solid #2c3545; padding-bottom: 6px; font-size: 20px; }
+  h2 { color: #5cc8ff; margin-top: 20px; font-size: 15px; }
+  b { color: #ffffff; }
+  code { background-color: #222733; color: #45e28a; padding: 2px 5px; border-radius: 3px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  th, td { border: 1px solid #2c3545; padding: 6px 8px; text-align: left; }
+  th { background-color: #1e2430; color: #5cc8ff; }
+</style>
+</head>
+<body>
+  <h1>Hughes &amp; Kettner GM40Remote — User Guide</h1>
+
+  <h2>1. MIDI Connection &amp; Status LEDs</h2>
+  <ul>
+    <li>Select your physical MIDI interface in <b>MIDI IN</b> and <b>MIDI OUT</b>, then click <b>Connect</b>.</li>
+    <li><b>Red LED (MIDI Port)</b>: Lit when ALSA MIDI ports are connected.</li>
+    <li><b>Green LED (Amp Sync)</b>: Lit as soon as the GrandMeister 40 responds and synchronizes.</li>
+  </ul>
+
+  <h2>2. Real-Time Amp Control</h2>
+  <ul>
+    <li>Adjusting any knob or switch immediately sends SysEx messages to the amplifier.</li>
+    <li><b>Tap Tempo / BPM</b>: Click <b>Tap Tempo</b> rhythmically or enter the exact BPM (44–1176) to sync Delay Time.</li>
+    <li><b>Preset Name</b>: Click directly on the red display bar to rename the current preset, then press <code>Enter</code>.</li>
+  </ul>
+
+  <h2>3. Active Preset Management</h2>
+  <ul>
+    <li><b>Restore Original</b>: Cancels unsaved edits and reloads the original preset from the active library.</li>
+    <li><b>Compare to original</b>: Toggles between your modified sound and the saved original sound (disabled when unmodified).</li>
+    <li><b>Save</b>: Saves the active preset to the current <code>.gm40</code> library and writes it to the amp's flash memory.</li>
+    <li><b>Save to slot / Swap</b>: Copies or swaps the active preset with another slot (1–128).</li>
+    <li><b>Export / Import preset</b>: Exports or imports a single preset as a <code>.gmp</code> file.</li>
+  </ul>
+
+  <h2 id="library-editor">4. Library &amp; Dual Library Editor</h2>
+  <ul>
+    <li><b>Backup / Restore full presets</b>: Transfers all 128 presets between the amplifier and your hard drive.</li>
+    <li><b>Library A (Active / Left) &amp; Library B (Secondary / Right)</b>: Side-by-side <code>.gm40</code> bank organizer with live color-coded bar inspectors. Click either list to select the active target.</li>
+    <li><b>Transfer &amp; Reorder</b>: Drag-and-drop presets across banks, use <b>Copy A --&gt; B / A &lt;-- B</b> (supports multi-selection), <b>Copy to Slot</b>, <b>Swap with Slot</b>, or <b>Move Up / Down</b>.</li>
+    <li><b>Single Preset (.gmp)</b>: Use <b>Export Preset (.gmp)</b> and <b>Import Preset (.gmp)</b> to share individual tones.</li>
+    <li><b>Audition &amp; Auto-Audition</b>: Preview any selected preset live on your amplifier.</li>
+    <li><b>Create New Library...</b>: Wizard to create a new <code>.gm40</code> file from scratch (128 clean templates), from an existing library, or from the factory bank.</li>
+    <li><i>Note: Saving <b>Library A</b> automatically updates the active bank and synchronizes all 128 presets to the connected amplifier.</i></li>
+  </ul>
+
+  <h2>5. Settings &amp; Default Shortcuts</h2>
+  <ul>
+    <li><b>Settings -&gt; Settings</b>: Configure the MIDI Channel (1–16 or OMNI), Global Power Soak, Global Power Amp EQ, and the default working folder (<code>~/.config/GM40Remote</code> by default — changing it automatically migrates your files).</li>
+  </ul>
+  <table>
+    <tr><th>Action</th><th>Default Key</th><th>Action</th><th>Default Key</th></tr>
+    <tr><td>Toggle Boost</td><td><code>Space</code></td><td>Previous / Next Preset</td><td><code>Left</code> / <code>Right</code></td></tr>
+    <tr><td>Toggle Global Mute</td><td><code>M</code></td><td>Tap Tempo</td><td><code>T</code></td></tr>
+    <tr><td>Open Preset List</td><td><code>L</code></td><td>Open User Guide</td><td><code>F1</code></td></tr>
+  </table>
+</body>
+</html>

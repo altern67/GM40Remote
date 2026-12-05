@@ -44,6 +44,9 @@ private slots:
     void onRename();
     void onInitPreset();
     void onCreateNewLibrary();
+    void onExportPreset();
+    void onImportPreset();
+
 
 
 private:

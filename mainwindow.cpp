@@ -6,6 +6,8 @@
 #include "shortcutsdialog.h"
 #include "libraryeditordialog.h"
 #include <QRegularExpression>
+#include <QTextBrowser>
+#include <QDialogButtonBox>
 
 
 
@@ -735,10 +737,31 @@ void MainWindow::createMenus()
                                    .arg(qApp->applicationVersion()));
         });
     }
-
-
     if (ui->actionShortcuts) {
         connect(ui->actionShortcuts, &QAction::triggered, this, &MainWindow::openShortcutsDialog);
+    }
+    if (ui->actionHelp) {
+        connect(ui->actionHelp, &QAction::triggered, this, [this]() {
+            QDialog dlg(this);
+            dlg.setWindowTitle("User Guide — GM40Remote");
+            dlg.resize(760, 620);
+
+            auto *layout = new QVBoxLayout(&dlg);
+            auto *browser = new QTextBrowser(&dlg);
+            browser->setOpenExternalLinks(true);
+
+            QFile f(":/help.html");
+            if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                browser->setHtml(QString::fromUtf8(f.readAll()));
+            }
+            layout->addWidget(browser);
+
+            auto *btnBox = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
+            connect(btnBox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+            layout->addWidget(btnBox);
+
+            dlg.exec();
+        });
     }
 }
 
@@ -952,8 +975,8 @@ void MainWindow::connectMidi()
     settings.setValue("midi/inputPortName", ui->inputCombo->currentText());
     settings.setValue("midi/outputPortName", ui->outputCombo->currentText());
 
-    ui->statusLabel->setText("Connected");
-    ui->statusLabel->setStyleSheet("color: #45e28a; font-weight: bold;");
+    setLedActive(ui->ledMidiConnected, true);
+    setLedActive(ui->ledAmpSynced, false);
     ui->disconnectButton->setEnabled(true);
     ui->midiLog->appendHtml("<font color='#45e28a'>🟢 MIDI connection established with hardware interface.</font>");
 
@@ -1001,10 +1024,9 @@ void MainWindow::disconnectMidi()
         seq = nullptr;
     }
     localPort = -1;
-    if (ui->statusLabel) {
-        ui->statusLabel->setText("Disconnected");
-        ui->statusLabel->setStyleSheet("color: #ffb52c; font-weight: bold;");
-    }
+    setLedActive(ui->ledMidiConnected, false);
+    setLedActive(ui->ledAmpSynced, false);
+
     if (ui->disconnectButton) ui->disconnectButton->setEnabled(false);
     if (ui->midiLog) ui->midiLog->appendHtml("<font color='#ffb52c'>🟡 MIDI disconnected.</font>");
 }
@@ -1058,6 +1080,9 @@ void MainWindow::readMidi()
             unsigned int len = event->data.ext.len;
 
             if (data && len >= 14 && data[0] == 0xF0 && data[1] == 0x00 && data[2] == 0x20 && data[3] == 0x44) {
+
+                // Allume la LED verte : l'amplificateur GM40 est bien synchronisé
+                setLedActive(ui->ledAmpSynced, true);
 
                 // Neutralisation temporaire des callbacks pour éviter le renvoi en boucle vers l'ampli
                 auto backupGain         = ui->knobGain->onValueChanged;         ui->knobGain->onValueChanged = nullptr;

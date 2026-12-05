@@ -1,4 +1,4 @@
-VERSION = 0.7.1
+VERSION = 0.8
 DEFINES += APP_VERSION=\\\"$$VERSION\\\"
 
 QT       += core gui widgets quick quickwidgets

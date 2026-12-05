@@ -2366,7 +2366,7 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
              </size>
             </property>
             <property name="text">
-             <string>C:/users/steamuser/gm40/factory.gm40</string>
+             <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;~/.config/GM40Remote/factory.gm40&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
             </property>
            </widget>
           </item>
@@ -2414,6 +2414,12 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
              <size>
               <width>200</width>
               <height>0</height>
+             </size>
+            </property>
+            <property name="maximumSize">
+             <size>
+              <width>230</width>
+              <height>16777215</height>
              </size>
             </property>
             <property name="text">
@@ -2514,13 +2520,13 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
             </property>
             <property name="minimumSize">
              <size>
-              <width>70</width>
+              <width>60</width>
               <height>30</height>
              </size>
             </property>
             <property name="maximumSize">
              <size>
-              <width>70</width>
+              <width>60</width>
               <height>30</height>
              </size>
             </property>
@@ -2564,7 +2570,7 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
             </property>
             <property name="sizeHint" stdset="0">
              <size>
-              <width>40</width>
+              <width>15</width>
               <height>20</height>
              </size>
             </property>
@@ -2580,13 +2586,13 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
             </property>
             <property name="minimumSize">
              <size>
-              <width>70</width>
+              <width>60</width>
               <height>30</height>
              </size>
             </property>
             <property name="maximumSize">
              <size>
-              <width>70</width>
+              <width>60</width>
               <height>30</height>
              </size>
             </property>
@@ -2615,10 +2621,26 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
            </widget>
           </item>
           <item>
+           <spacer name="horizontalSpacer_5">
+            <property name="orientation">
+             <enum>Qt::Orientation::Horizontal</enum>
+            </property>
+            <property name="sizeType">
+             <enum>QSizePolicy::Policy::Fixed</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>15</width>
+              <height>20</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+          <item>
            <widget class="QPushButton" name="refreshButton">
             <property name="minimumSize">
              <size>
-              <width>0</width>
+              <width>96</width>
               <height>23</height>
              </size>
             </property>
@@ -2637,7 +2659,7 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
             </property>
             <property name="sizeHint" stdset="0">
              <size>
-              <width>40</width>
+              <width>15</width>
               <height>20</height>
              </size>
             </property>
@@ -2647,7 +2669,7 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
            <widget class="QPushButton" name="connectButton">
             <property name="minimumSize">
              <size>
-              <width>0</width>
+              <width>96</width>
               <height>23</height>
              </size>
             </property>
@@ -2660,7 +2682,7 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
            <widget class="QPushButton" name="disconnectButton">
             <property name="minimumSize">
              <size>
-              <width>0</width>
+              <width>96</width>
               <height>23</height>
              </size>
             </property>
@@ -2670,30 +2692,74 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
            </widget>
           </item>
           <item>
-           <widget class="QLabel" name="statusLabel">
-            <property name="sizePolicy">
-             <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-              <horstretch>0</horstretch>
-              <verstretch>0</verstretch>
-             </sizepolicy>
-            </property>
+           <widget class="QLabel" name="ledMidiConnected">
             <property name="minimumSize">
              <size>
-              <width>100</width>
-              <height>30</height>
+              <width>24</width>
+              <height>24</height>
              </size>
             </property>
             <property name="maximumSize">
              <size>
-              <width>100</width>
-              <height>30</height>
+              <width>24</width>
+              <height>24</height>
              </size>
             </property>
-            <property name="text">
-             <string>Disconnected</string>
+            <property name="toolTip">
+             <string>MIDI Interface Connected</string>
             </property>
-            <property name="alignment">
-             <set>Qt::AlignmentFlag::AlignCenter</set>
+            <property name="styleSheet">
+             <string notr="true">QLabel { border: none; background: transparent; border-image: url(:/img/red-led.png) 0 78 0 0; }
+QLabel[active=&quot;true&quot;] { border-image: url(:/img/red-led.png) 0 0 0 78; }</string>
+            </property>
+            <property name="text">
+             <string/>
+            </property>
+            <property name="active" stdset="0">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="lblMidiPortLed">
+            <property name="text">
+             <string>MIDI Port</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="ledAmpSynced">
+            <property name="minimumSize">
+             <size>
+              <width>24</width>
+              <height>24</height>
+             </size>
+            </property>
+            <property name="maximumSize">
+             <size>
+              <width>24</width>
+              <height>24</height>
+             </size>
+            </property>
+            <property name="toolTip">
+             <string>Amplifier Synchronized</string>
+            </property>
+            <property name="styleSheet">
+             <string notr="true">QLabel { border: none; background: transparent; border-image: url(:/img/green-led.png) 0 78 0 0; }
+QLabel[active=&quot;true&quot;] { border-image: url(:/img/green-led.png) 0 0 0 78; }</string>
+            </property>
+            <property name="text">
+             <string/>
+            </property>
+            <property name="active" stdset="0">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="lblAmpSyncLed">
+            <property name="text">
+             <string>Amp Sync</string>
             </property>
            </widget>
           </item>
@@ -2746,6 +2812,7 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
      <string>Help</string>
     </property>
     <addaction name="actionAbout"/>
+    <addaction name="actionHelp"/>
    </widget>
    <addaction name="menuFile"/>
    <addaction name="menuSettings"/>
@@ -2769,6 +2836,24 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
   <action name="actionShortcuts">
    <property name="text">
     <string>Shortcuts</string>
+   </property>
+  </action>
+  <action name="actionHelp">
+   <property name="text">
+    <string>User Guide</string>
+   </property>
+   <property name="shortcut">
+    <string>F1</string>
+   </property>
+  </action>
+  <action name="actiontemp">
+   <property name="text">
+    <string>temp</string>
+   </property>
+  </action>
+  <action name="actionHelp_2">
+   <property name="text">
+    <string>Help</string>
    </property>
   </action>
  </widget>
