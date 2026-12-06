@@ -26,6 +26,8 @@
   <h2>2. Real-Time Amp Control</h2>
   <ul>
     <li>Adjusting any knob or switch immediately sends SysEx messages to the amplifier.</li>
+    <li><b>Fine Knob Adjustment</b>: Use the <b>mouse wheel</b> over any rotary knob for precise, step-by-step fine-tuning.</li>
+    <li><b>Smart Channel Switching</b>: Switching channels in the app preserves your EQ and FX while automatically compensating Gain &amp; Volume (<b>50%</b> by default) between <i>Clean/Crunch</i> and <i>Lead/Ultra</i>.</li>
     <li><b>Tap Tempo / BPM</b>: Click <b>Tap Tempo</b> rhythmically or enter the exact BPM (44–1176) to sync Delay Time.</li>
     <li><b>Preset Name</b>: Click directly on the red display bar to rename the current preset, then press <code>Enter</code>.</li>
   </ul>
@@ -41,24 +43,31 @@
 
   <h2 id="library-editor">4. Library &amp; Dual Library Editor</h2>
   <ul>
-    <li><b>Backup / Restore full presets</b>: Transfers all 128 presets between the amplifier and your hard drive.</li>
+    <li><b>Backup / Restore full presets</b>: Fast single-block 4108-byte SysEx dump from the amplifier and ACK-verified 128-preset upload to the amplifier.</li>
     <li><b>Library A (Active / Left) &amp; Library B (Secondary / Right)</b>: Side-by-side <code>.gm40</code> bank organizer with live color-coded bar inspectors. Click either list to select the active target.</li>
     <li><b>Transfer &amp; Reorder</b>: Drag-and-drop presets across banks, use <b>Copy A --&gt; B / A &lt;-- B</b> (supports multi-selection), <b>Copy to Slot</b>, <b>Swap with Slot</b>, or <b>Move Up / Down</b>.</li>
     <li><b>Single Preset (.gmp)</b>: Use <b>Export Preset (.gmp)</b> and <b>Import Preset (.gmp)</b> to share individual tones.</li>
     <li><b>Audition &amp; Auto-Audition</b>: Preview any selected preset live on your amplifier.</li>
-    <li><b>Create New Library...</b>: Wizard to create a new <code>.gm40</code> file from scratch (128 clean templates), from an existing library, or from the factory bank.</li>
+    <li><b>Create New Library...</b>: Wizard to create a new <code>.gm40</code> file from scratch (128 empty templates), from an existing library, or from the factory bank.</li>
     <li><i>Note: Saving <b>Library A</b> automatically updates the active bank and synchronizes all 128 presets to the connected amplifier.</i></li>
   </ul>
 
   <h2>5. Settings &amp; Default Shortcuts</h2>
   <ul>
-    <li><b>Settings -&gt; Settings</b>: Configure the MIDI Channel (1–16 or OMNI), Global Power Soak, Global Power Amp EQ, and the default working folder (<code>~/.config/GM40Remote</code> by default — changing it automatically migrates your files).</li>
+    <li><b>Settings -&gt; Settings</b>: Configure the MIDI Channel (1–16 or OMNI), Global Power Soak, Global Power Amp EQ, Channel Switch Gain/Volume Compensation (0–80%, default 50%), and the default working folder (<code>~/.config/GM40Remote</code> by default — changing it automatically migrates your files).</li>
+    <li><b>Settings -&gt; Shortcuts</b>: Customize or assign multiple keys (including Numpad keys) to any control below.</li>
   </ul>
   <table>
     <tr><th>Action</th><th>Default Key</th><th>Action</th><th>Default Key</th></tr>
-    <tr><td>Toggle Boost</td><td><code>Space</code></td><td>Previous / Next Preset</td><td><code>Left</code> / <code>Right</code></td></tr>
-    <tr><td>Toggle Global Mute</td><td><code>M</code></td><td>Tap Tempo</td><td><code>T</code></td></tr>
-    <tr><td>Open Preset List</td><td><code>L</code></td><td>Open User Guide</td><td><code>F1</code></td></tr>
+    <tr><td>Next / Previous Preset</td><td><code>Num++</code> / <code>Num+-</code></td><td>Boost On/Off</td><td><code>Space</code></td></tr>
+    <tr><td>128 Presets List</td><td><code>L</code></td><td>Global Mute On/Off</td><td><code>M</code></td></tr>
+    <tr><td>Tap Tempo</td><td><code>T</code></td><td>Reverb On/Off</td><td><code>R</code></td></tr>
+    <tr><td>Channel Clean / Crunch</td><td><code>1</code> / <code>2</code></td><td>Delay On/Off</td><td><code>D</code></td></tr>
+    <tr><td>Channel Lead / Ultra</td><td><code>3</code> / <code>4</code></td><td>Modulation On/Off</td><td><code>O</code></td></tr>
+    <tr><td>Gain Up / Down</td><td><code>Right</code> / <code>Left</code></td><td>Noise Gate / FX Loop</td><td><code>G</code> / <code>F</code></td></tr>
+    <tr><td>Volume Up / Down</td><td><code>Up</code> / <code>Down</code></td><td>Power Soak (Next)</td><td><code>P</code></td></tr>
+    <tr><td>Save Preset</td><td><code>Ctrl+S</code></td><td>Compare / Restore Orig.</td><td><code>C</code> / <code>Ctrl+Z</code></td></tr>
+    <tr><td>Library Editor</td><td><code>E</code></td><td>User Guide</td><td><code>F1</code></td></tr>
   </table>
 </body>
 </html>

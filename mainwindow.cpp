@@ -19,25 +19,54 @@ MainWindow::MainWindow(QWidget *parent)
     setWindowTitle(QString("Hughes & Kettner GM40Remote - Linux v%1").arg(qApp->applicationVersion()));
     setMinimumSize(1104, 1104);
     createMenus();
-
     // Initialisation des options des sélecteurs rotatifs
     ui->modSelector->setOptions({"Chorus","Flanger", "Phaser", "Tremolo"}, "Modulation");
     ui->channelSelector->setOptions({"Clean", "Crunch", "Lead", "Ultra"}, "Channel");
 
-    // Émission SysEx pour les sélecteurs rotatifs (valeurs officielles H&K : 0, 42, 84, 126)
+    // Émission de l'Edit Buffer complet lors du changement de canal avec compensation Gain/Volume en %
     ui->channelSelector->onSelectorChanged = [this](int index) {
+        if (m_isApplyingPreset) return;
+        int newCh = std::clamp(index, 0, 3);
+        int oldCh = std::clamp(m_lastChannelIndex, 0, 3);
+        m_lastChannelIndex = newCh;
+        PresetData current = captureCurrentUiState();
+        bool wasHighGain = (oldCh >= 2);
+        bool isHighGain  = (newCh >= 2);
+        if (m_channelCompPct > 0 && wasHighGain != isHighGain) {
+            double factor = 1.0 - (std::clamp(m_channelCompPct, 0, 80) / 100.0);
+            if (!wasHighGain && isHighGain) {
+                current.volume = std::clamp(static_cast<int>(std::round(current.volume * factor)), 15, 255);
+                current.gain   = std::clamp(static_cast<int>(std::round(current.gain   * factor)), 15, 255);
+            } else {
+                current.volume = std::clamp(static_cast<int>(std::round(current.volume / factor)), 0, 255);
+                current.gain   = std::clamp(static_cast<int>(std::round(current.gain   / factor)), 0, 255);
+            }
+        }
         int channelValues[] = {0, 42, 84, 126};
-        sendMidiSysExParam(31, channelValues[std::clamp(index, 0, 3)]);
+        current.channelType = channelValues[newCh];
+        ui->knobGain->blockSignals(true);
+        ui->knobGain->setValue(current.gain);
+        ui->valGain->setText(QString::number(current.gain));
+        ui->knobGain->blockSignals(false);
+        ui->knobVolume->blockSignals(true);
+        ui->knobVolume->setValue(current.volume);
+        ui->valVolume->setText(QString::number(current.volume));
+        ui->knobVolume->blockSignals(false);
+        sendPresetToAmp(-1, current);
         markPresetAsModified();
+        const QStringList channels = {"Clean", "Crunch", "Lead", "Ultra"};
+        ui->midiLog->appendHtml(QString("<font color='#ff4d4d'>📤 [TX] Channel -> %1 (Gain: %2, Vol: %3, Comp: %4%)</font>")
+                                    .arg(channels.at(newCh))
+                                    .arg(current.gain)
+                                    .arg(current.volume)
+                                    .arg(m_channelCompPct));
     };
-
     // Émission SysEx pour tous les interrupteurs On/Off
     connect(ui->btnBoost,        &QToolButton::toggled, this, [this](bool checked) { sendMidiSysExParam(64, checked ? 127 : 0); markPresetAsModified(); });
     connect(ui->btnReverbSwitch, &QToolButton::toggled, this, [this](bool checked) { sendMidiSysExParam(54, checked ? 127 : 0); markPresetAsModified(); });
     connect(ui->btnFxLoop,       &QToolButton::toggled, this, [this](bool checked) { sendMidiSysExParam(55, checked ? 127 : 0); markPresetAsModified(); });
     connect(ui->btnNoiseGate,    &QToolButton::toggled, this, [this](bool checked) { sendMidiSysExParam(63, checked ? 127 : 0); markPresetAsModified(); });
     connect(ui->btnMute,         &QToolButton::toggled, this, [this](bool checked) { sendMidiSysExParam(9,  checked ? 127 : 0); });
-
     // Interrupteurs Modulation / Delay
     if (auto *btnMod = ui->remotePanel->findChild<QToolButton*>("btnModSwitch")) {
         connect(btnMod, &QToolButton::toggled, this, [this](bool checked) { sendMidiSysExParam(52, checked ? 127 : 0); markPresetAsModified(); });
@@ -45,7 +74,6 @@ MainWindow::MainWindow(QWidget *parent)
     if (auto *btnDel = ui->remotePanel->findChild<QToolButton*>("btnDelaySwitch")) {
         connect(btnDel, &QToolButton::toggled, this, [this](bool checked) { sendMidiSysExParam(53, checked ? 127 : 0); markPresetAsModified(); });
     }
-
     // Groupe exclusif du Power Soak (Paramètre SysEx 30)
     m_powerSoakGroup = new QButtonGroup(this);
     m_powerSoakGroup->setExclusive(true);
@@ -63,8 +91,6 @@ MainWindow::MainWindow(QWidget *parent)
         }
     });
 
-
-
     // Création automatique de GM40Remote.conf dans le répertoire par défaut (~/.config/Hughes&Kettner)
     QString libDir   = defaultLibraryDir();
     QString confPath = settingsFilePath();
@@ -77,17 +103,15 @@ MainWindow::MainWindow(QWidget *parent)
         settings.setValue("global/powerSoak", false);
         settings.setValue("global/powerEq", false);
         settings.setValue("global/lastSoakId", 1);
-
         settings.setValue("shortcuts/boost", "Space");
         settings.setValue("shortcuts/mute", "M");
-        settings.setValue("shortcuts/nextPreset", "Right");
-        settings.setValue("shortcuts/prevPreset", "Left");
+        settings.setValue("shortcuts/nextPreset", "Num++");
+        settings.setValue("shortcuts/prevPreset", "Num+-");
         settings.setValue("shortcuts/tap", "T");
         settings.setValue("shortcuts/presetList", "L");
-
+        settings.setValue("global/channelCompPct", 50);
         settings.sync();
     }
-
     // Vérifie à chaque démarrage que factory.gm40 est présent dans le répertoire par défaut
     QString diskFactoryPath = libDir + "/factory.gm40";
     if (!QFile::exists(diskFactoryPath)) {
@@ -97,19 +121,15 @@ MainWindow::MainWindow(QWidget *parent)
                                       QFileDevice::ReadGroup | QFileDevice::ReadOther);
         }
     }
-
     // Lecture des préférences sauvegardées AVANT de charger les presets
     m_midiChannel     = settings.value("midi/channel", 0).toInt();
     m_globalPowerSoak = settings.value("global/powerSoak", false).toBool();
     m_globalPowerEq   = settings.value("global/powerEq", false).toBool();
-
-
+    m_channelCompPct = settings.value("global/channelCompPct", 50).toInt();
     // 1. Chargement des presets : dernier fichier ouvert > backup local > banque d'usine
     initDefaultPresets();
-
     QString lastFile   = settings.value("paths/lastLibraryFile").toString();
     QString backupPath = libDir + "/backup_gm40.gm40";
-
     if (!lastFile.isEmpty() && QFile::exists(lastFile)) {
         loadGm40File(lastFile);
     } else if (QFile::exists(backupPath)) {
@@ -117,13 +137,10 @@ MainWindow::MainWindow(QWidget *parent)
     } else {
         loadGm40File(diskFactoryPath);
     }
-
-
     if (m_globalPowerSoak) {
         int lastSoak = settings.value("global/lastSoakId", 1).toInt(); // 1 = 1W par défaut
         if (auto *btn = m_powerSoakGroup->button(lastSoak)) btn->setChecked(true);
     }
-
     // 2. Édition directe du nom du preset dans la barre d'affichage
     ui->presetDisplay->setReadOnly(false);
     connect(ui->presetDisplay, &QLineEdit::editingFinished, this, [this]() {
@@ -137,6 +154,8 @@ MainWindow::MainWindow(QWidget *parent)
         } else {
             updatePresetDisplay();
         }
+        ui->presetDisplay->clearFocus();
+        this->setFocus();
     });
 
     //SECTION PRESET (HEADER)
@@ -155,11 +174,8 @@ MainWindow::MainWindow(QWidget *parent)
         }
     });
 
-
-
-
     //SECTION CURRENT PRESET
-    // Bouton "Restore Original" : annule les modifications du preset actif et recharge l'original du fichier
+    // Bouton "RESTORE ORIGINAL" : annule les modifications du preset actif et recharge l'original du fichier
     connect(ui->btnRestoreOrig, &QPushButton::clicked, this, [this]() {
         if (m_currentPreset < 0 || m_currentPreset >= m_originalPresets.size()) return;
         // 1. Remplace le preset de travail par sa copie intacte d'origine
@@ -176,7 +192,7 @@ MainWindow::MainWindow(QWidget *parent)
                                     .arg(m_currentPreset + 1)
                                     .arg(m_workingPresets[m_currentPreset].name));
     });
-    // Bouton "Compare to original" : bascule entre la version modifiée et la version d'origine du fichier
+    // Bouton "COMPARE TO ORIGINAL" : bascule entre la version modifiée et la version d'origine du fichier
     connect(ui->btnCompare, &QPushButton::clicked, this, [this]() {
         if (m_currentPreset < 0 || m_currentPreset >= m_originalPresets.size()) return;
 
@@ -201,18 +217,63 @@ MainWindow::MainWindow(QWidget *parent)
             ui->midiLog->appendHtml("<font color='#45e28a'>⚖️ [COMPARE] Back to modified settings.</font>");
         }
     });
-    // Bouton "Exchange" : échange (swap) le preset actif avec un autre emplacement (1..128)
+    // --- BOUTON "SAVE" : enregistre sur le disque dur ET dans l'ampli ---
+    connect(ui->btnSave, &QPushButton::clicked, this, [this]() {
+        PresetData current = captureCurrentUiState();
+        m_workingPresets[m_currentPreset] = current;
+        m_isComparingOriginal = false;
+        ui->btnCompare->setStyleSheet("");
+        QString targetFile = (!m_currentLibraryPath.isEmpty() && !m_currentLibraryPath.startsWith(":/"))
+                                 ? m_currentLibraryPath
+                                 : (defaultLibraryDir() + "/backup_gm40.gm40");
+        saveGm40File(targetFile);
+        ui->btnCompare->setEnabled(false);
+        if (seq) {
+            sendPresetToAmp(m_currentPreset, current);
+            ui->midiLog->appendHtml(QString("<font color='#ff4d4d'>💾 [SYNC] Preset %1 (%2) saved to Disk &amp; Amplifier.</font>")
+                                        .arg(m_currentPreset + 1)
+                                        .arg(current.name));
+        }
+    });
+    // --- BOUTON "SAVE TO SLOT NB" : choisit un emplacement (1..128) et écrit sur Disque + Ampli ---
+    connect(ui->btnSaveAs, &QPushButton::clicked, this, [this]() {
+        PresetData currentPresetData = captureCurrentUiState();
+        PresetSelectorDialog dlg(m_workingPresets, m_currentPreset, this);
+        dlg.setWindowTitle(QString("Save '%1' to which slot?").arg(currentPresetData.name));
+        if (dlg.exec() == QDialog::Accepted) {
+            int destIdx = dlg.selectedPresetIndex();
+            if (destIdx >= 0 && destIdx < 128) {
+                currentPresetData.number = destIdx + 1;
+                m_workingPresets[destIdx] = currentPresetData;
+                m_currentPreset = destIdx;
+                m_isComparingOriginal = false;
+                ui->btnCompare->setStyleSheet("");
+                // 1. Sauvegarde sur le disque dur
+                QString targetFile = (!m_currentLibraryPath.isEmpty() && !m_currentLibraryPath.startsWith(":/"))
+                                         ? m_currentLibraryPath
+                                         : (defaultLibraryDir() + "/backup_gm40.gm40");
+                saveGm40File(targetFile);
+                ui->btnCompare->setEnabled(false);
+                // 2. Écriture simultanée dans l'amplificateur (si connecté)
+                if (seq) {
+                    sendPresetToAmp(destIdx, currentPresetData);
+                    sendMidiProgramChange(destIdx);
+                    ui->midiLog->appendHtml(QString("<font color='#ff4d4d'>💾 [SYNC] Preset '%1' saved to slot #%2 (Disk &amp; Amplifier).</font>")
+                                                .arg(currentPresetData.name)
+                                                .arg(destIdx + 1));
+                }
+                updatePresetDisplay();
+                applyPresetToUi(m_workingPresets[m_currentPreset], false);
+            }
+        }
+    });
+    // Bouton "SWAP" : échange (swap) le preset actif avec un autre emplacement (1..128)
     connect(ui->swapButton, &QPushButton::clicked, this, [this]() {
         if (!m_isComparingOriginal) {
             m_workingPresets[m_currentPreset] = captureCurrentUiState();
         }
         int srcIdx = m_currentPreset;
-        QStringList names;
-        names.reserve(m_workingPresets.size());
-        for (const auto &p : m_workingPresets) {
-            names.append(p.name);
-        }
-        PresetSelectorDialog dlg(names, srcIdx, this);
+        PresetSelectorDialog dlg(m_workingPresets, srcIdx, this);
         dlg.setWindowTitle(QString("Swap '%1' with which slot?").arg(m_workingPresets[srcIdx].name));
         if (dlg.exec() == QDialog::Accepted) {
             int destIdx = dlg.selectedPresetIndex();
@@ -242,70 +303,13 @@ MainWindow::MainWindow(QWidget *parent)
             }
         }
     });
-    // --- BOUTON "Save" : enregistre sur le disque dur ET dans l'ampli ---
-    connect(ui->btnSave, &QPushButton::clicked, this, [this]() {
-        PresetData current = captureCurrentUiState();
-        m_workingPresets[m_currentPreset] = current;
-        m_isComparingOriginal = false;
-        ui->btnCompare->setStyleSheet("");
-        QString targetFile = (!m_currentLibraryPath.isEmpty() && !m_currentLibraryPath.startsWith(":/"))
-                                 ? m_currentLibraryPath
-                                 : (defaultLibraryDir() + "/backup_gm40.gm40");
-        saveGm40File(targetFile);
-        ui->btnCompare->setEnabled(false);
-        if (seq) {
-            sendPresetToAmp(m_currentPreset, current);
-            ui->midiLog->appendHtml(QString("<font color='#ff4d4d'>💾 [SYNC] Preset %1 (%2) saved to Disk &amp; Amplifier.</font>")
-                                        .arg(m_currentPreset + 1)
-                                        .arg(current.name));
-        }
-    });
-    // --- BOUTON "Save to slot" : choisit un emplacement (1..128) et écrit sur Disque + Ampli ---
-    connect(ui->btnSaveAs, &QPushButton::clicked, this, [this]() {
-        PresetData currentPresetData = captureCurrentUiState();
-        QStringList names;
-        names.reserve(m_workingPresets.size());
-        for (const auto &p : m_workingPresets) {
-            names.append(p.name);
-        }
-        PresetSelectorDialog dlg(names, m_currentPreset, this);
-        dlg.setWindowTitle(QString("Save '%1' to which slot?").arg(currentPresetData.name));
-        if (dlg.exec() == QDialog::Accepted) {
-            int destIdx = dlg.selectedPresetIndex();
-            if (destIdx >= 0 && destIdx < 128) {
-                currentPresetData.number = destIdx + 1;
-                m_workingPresets[destIdx] = currentPresetData;
-                m_currentPreset = destIdx;
-                m_isComparingOriginal = false;
-                ui->btnCompare->setStyleSheet("");
-                // 1. Sauvegarde sur le disque dur
-                QString targetFile = (!m_currentLibraryPath.isEmpty() && !m_currentLibraryPath.startsWith(":/"))
-                                         ? m_currentLibraryPath
-                                         : (defaultLibraryDir() + "/backup_gm40.gm40");
-                saveGm40File(targetFile);
-                ui->btnCompare->setEnabled(false);
-                // 2. Écriture simultanée dans l'amplificateur (si connecté)
-                if (seq) {
-                    sendPresetToAmp(destIdx, currentPresetData);
-                    sendMidiProgramChange(destIdx);
-                    ui->midiLog->appendHtml(QString("<font color='#ff4d4d'>💾 [SYNC] Preset '%1' saved to slot #%2 (Disk &amp; Amplifier).</font>")
-                                                .arg(currentPresetData.name)
-                                                .arg(destIdx + 1));
-                }
-                updatePresetDisplay();
-                applyPresetToUi(m_workingPresets[m_currentPreset], false);
-            }
-        }
-    });
-    // --- BOUTON "Export Preset" : exporte le preset actif en fichier .gmp ---
+    // --- BOUTON "EXPORT PRESET" : exporte le preset actif en fichier .gmp ---
     connect(ui->btnExport, &QPushButton::clicked, this, [this]() {
         PresetData p = captureCurrentUiState();
-
         // Propose par défaut le nom du preset nettoyé (ex. "Crunch_Solo.gmp")
         QString safeName = p.name;
         safeName.replace(QRegularExpression("[^a-zA-Z0-9_-]"), "_");
         if (safeName.isEmpty()) safeName = QString("Preset_%1").arg(m_currentPreset + 1);
-
         QString file = QFileDialog::getSaveFileName(this,
                                                     "Export Single Preset",
                                                     defaultLibraryDir()  + "/" + safeName + ".gmp",
@@ -342,7 +346,7 @@ MainWindow::MainWindow(QWidget *parent)
                                     .arg(p.name)
                                     .arg(QFileInfo(file).fileName()));
     });
-    // --- BOUTON "Import Preset" (ancien btnSaveAsAmp) : charge un fichier .gmp dans le preset actif ---
+    // --- BOUTON "IMPORT PRESET" (ancien btnSaveAsAmp) : charge un fichier .gmp dans le preset actif ---
     connect(ui->btnImport, &QPushButton::clicked, this, [this]() {
         QString file = QFileDialog::getOpenFileName(this,
                                                     "Import Single Preset",
@@ -406,10 +410,13 @@ MainWindow::MainWindow(QWidget *parent)
                                     .arg(m_currentPreset + 1));
     });
 
-
-
-
     //SECTION LIBRARY
+    // Bouton "BACKUP" : sauvegarde les presets de l'ampli
+    connect(ui->btnBackup, &QPushButton::clicked, this, [this]() {
+        startFullBackup(true);
+    });
+    // Bouton "RESTORE" : écrit les 128 presets du fichier actif dans l'ampli
+    connect(ui->btnRestore, &QPushButton::clicked, this, &MainWindow::startFullRestore);
     // Bouton "LOAD library file"
     connect(ui->btnLoad, &QPushButton::clicked, this, [this]() {
         QString file = QFileDialog::getOpenFileName(this,
@@ -418,91 +425,24 @@ MainWindow::MainWindow(QWidget *parent)
                                                     "GM40 File (*.gm40)");
         if (!file.isEmpty()) {
             loadGm40File(file);
-        }
-    });
-    // --- BOUTON "Factory Reset" : réinitialise la bibliothèque active et synchronise l'ampli ---
-    connect(ui->btnFactoryReset, &QPushButton::clicked, this, [this]() {
-        // 1. Détermine le fichier cible sur le disque dur (fichier actif ou backup par défaut)
-        QString defaultBackup = defaultLibraryDir() + "/backup_gm40.gm40";
-
-        QString targetDiskFile = (!m_currentLibraryPath.isEmpty() && !m_currentLibraryPath.startsWith(":/"))
-                                     ? m_currentLibraryPath
-                                     : defaultBackup;
-
-        // 2. Demande de confirmation obligatoire avant d'aller plus loin
-        QString confirmMsg = QString("Are you sure you want to perform a Factory Reset?\n\n"
-                                     "This will permanently overwrite all 128 presets in:\n%1\n"
-                                     "with the original factory settings.").arg(targetDiskFile);
-        if (seq) {
-            confirmMsg += "\n\nThe amplifier's internal memory will also be updated automatically.";
-        }
-
-        auto reply = QMessageBox::warning(this,
-                                          "Confirm Factory Reset",
-                                          confirmMsg,
-                                          QMessageBox::Yes | QMessageBox::No,
-                                          QMessageBox::No);
-        if (reply != QMessageBox::Yes) return;
-
-        // 3. Charge les 128 presets d'usine depuis la ressource intégrée
-        loadGm40File(":/factory.gm40");
-        ui->btnCompare->setStyleSheet("");
-
-        // 4. Écrase immédiatement le fichier actif sur le disque dur avec ces données d'usine
-        saveGm40File(targetDiskFile);
-        ui->btnCompare->setEnabled(false);
-        ui->midiLog->appendHtml(QString("<font color='#45e28a'>🏭 Factory Reset complete: '%1' reset to factory presets.</font>")
-                                    .arg(targetDiskFile));
-
-        // 5. Synchronisation matérielle obligatoire avec information simple (si connecté)
-        if (seq) {
-            QMessageBox::information(this,
-                                     "Hardware Synchronization",
-                                     "The 128 factory presets will now be sent to your amplifier's internal memory.");
-
-            ui->btnRestore->setEnabled(false);
-            ui->btnBackup->setEnabled(false);
-            ui->midiLog->appendHtml("<font color='#ffb52c'>⏳ Sending 128 factory presets to amplifier (~6 seconds)...</font>");
-
-            for (int i = 0; i < 128; ++i) {
-                QTimer::singleShot(i * 45, this, [this, i]() {
-                    if (!seq) return;
-                    sendPresetToAmp(i, m_originalPresets[i]);
-
-                    if (i == 127) {
-                        QTimer::singleShot(250, this, [this]() {
-                            m_workingPresets = m_originalPresets;
-                            m_isComparingOriginal = false;
-                            applyPresetToUi(m_workingPresets[m_currentPreset], false);
-                            updatePresetDisplay();
-                            ui->lblCompStatus->setText("Original ●   Modified ○");
-                            ui->btnCompare->setEnabled(false);
-                            ui->btnRestore->setEnabled(true);
-                            ui->btnBackup->setEnabled(true);
-                            sendMidiProgramChange(m_currentPreset);
-                            ui->midiLog->appendHtml("<font color='#45e28a'>✅ Factory Reset synced: all 128 presets written to amplifier!</font>");
-                        });
-                    }
-                });
+            if (seq) {
+                startFullRestore();
             }
         }
     });
-    // Bouton "Library editor"
+    // Bouton "LIBRARY EDITOR"
     connect(ui->btnLibEditor, &QPushButton::clicked, this, [this]() {
         // Capture les éventuelles modifications en cours avant d'ouvrir l'éditeur
         if (!m_isComparingOriginal) {
             m_workingPresets[m_currentPreset] = captureCurrentUiState();
         }
-
         LibraryEditorDialog dlg(m_workingPresets, m_currentLibraryPath, this);
-
         // 1. Pré-écoute en direct sur l'ampli
         connect(&dlg, &LibraryEditorDialog::auditionPresetRequested, this, [this](const PresetData &p) {
             applyPresetToUi(p, true);
             ui->midiLog->appendHtml(QString("<font color='#ffb52c'>🔊 [AUDITION] Previewing '%1' on amplifier.</font>")
                                         .arg(p.name));
         });
-
         // 2. Mise à jour immédiate de la librairie active et de l'ampli dès l'appui sur Save / Save As sur A
         connect(&dlg, &LibraryEditorDialog::librarySaved, this, [this](const QVector<PresetData> &presets, const QString &filePath) {
             m_workingPresets = presets;
@@ -517,60 +457,92 @@ MainWindow::MainWindow(QWidget *parent)
             if (!filePath.startsWith(":/")) {
                 QSettings(settingsFilePath(), QSettings::IniFormat).setValue("paths/lastLibraryFile", filePath);
             }
-
             updatePresetDisplay();
             applyPresetToUi(m_workingPresets[m_currentPreset], false);
             ui->midiLog->appendHtml(QString("<font color='#45e28a'>📚 Library A saved &amp; active: %1</font>")
                                         .arg(QFileInfo(filePath).fileName()));
-
             // Synchronise immédiatement les 128 presets vers l'amplificateur s'il est connecté
             if (seq) {
                 startFullRestore();
             }
         });
-
         dlg.exec();
-
         // À la fermeture (bouton Close), rétablit l'affichage du preset actif (au cas où une audition a été jouée)
         applyPresetToUi(m_workingPresets[m_currentPreset], false);
         updatePresetDisplay();
     });
-
-
-
-    // Bouton "Backup Orig. as HD" : sauvegarde les presets de l'ampli
-    connect(ui->btnBackup, &QPushButton::clicked, this, [this]() {
-        startFullBackup(true);
+    // --- BOUTON "Factory Reset" : réinitialise la bibliothèque active et synchronise l'ampli (avec ACK 0x4F) ---
+    connect(ui->btnFactoryReset, &QPushButton::clicked, this, [this]() {
+        // 1. Détermine le fichier cible sur le disque dur (fichier actif ou backup par défaut)
+        QString defaultBackup = defaultLibraryDir() + "/backup_gm40.gm40";
+        QString targetDiskFile = (!m_currentLibraryPath.isEmpty() && !m_currentLibraryPath.startsWith(":/"))
+                                     ? m_currentLibraryPath
+                                     : defaultBackup;
+        // 2. Demande de confirmation obligatoire avant d'aller plus loin
+        QString confirmMsg = QString("Are you sure you want to perform a Factory Reset?\n\n"
+                                     "This will permanently overwrite all 128 presets in:\n%1\n"
+                                     "with the original factory settings.").arg(targetDiskFile);
+        if (seq) {
+            confirmMsg += "\n\nThe amplifier's internal memory will also be updated automatically.";
+        }
+        auto reply = QMessageBox::warning(this,
+                                          "Confirm Factory Reset",
+                                          confirmMsg,
+                                          QMessageBox::Yes | QMessageBox::No,
+                                          QMessageBox::No);
+        if (reply != QMessageBox::Yes) return;
+        // 3. Charge les 128 presets d'usine depuis la ressource intégrée
+        loadGm40File(":/factory.gm40");
+        ui->btnCompare->setStyleSheet("");
+        // 4. Écrase immédiatement le fichier actif sur le disque dur avec ces données d'usine
+        saveGm40File(targetDiskFile);
+        ui->btnCompare->setEnabled(false);
+        ui->midiLog->appendHtml(QString("<font color='#45e28a'>🏭 Factory Reset complete: '%1' reset to factory presets.</font>")
+                                    .arg(targetDiskFile));
+        // 5. Synchronisation matérielle ACK-synchronisée (si connecté)
+        if (seq) {
+            QMessageBox::information(this,
+                                     "Hardware Synchronization",
+                                     "The 128 factory presets will now be sent to your amplifier's internal memory.");
+            m_isRestoring = true;
+            m_restoreIndex = 0;
+            ui->btnRestore->setEnabled(false);
+            ui->btnBackup->setEnabled(false);
+            ui->midiLog->appendHtml("<font color='#ffb52c'>⏳ Sending 128 factory presets to amplifier (ACK-synchronized)...</font>");
+            disconnect(&m_restoreTimeoutTimer, nullptr, nullptr, nullptr);
+            connect(&m_restoreTimeoutTimer, &QTimer::timeout, this, [this]() {
+                if (!m_isRestoring || !seq) {
+                    m_restoreTimeoutTimer.stop();
+                    return;
+                }
+                sendPresetToAmp(m_restoreIndex, m_originalPresets[m_restoreIndex]);
+            });
+            sendPresetToAmp(0, m_originalPresets[0]);
+            m_restoreTimeoutTimer.start(400);
+        }
     });
 
-
-
-
-    // Bouton Tap Tempo et du BPM SpinBox (44 à 1176 BPM)
+    //section DELAY
+    // Bouton "TAP TEMPT" et du "BPM SpinBox" (44 à 1176 BPM)
     QPushButton *tapBtn = ui->remotePanel->findChild<QPushButton*>("btnTap");
     QSpinBox *bpmSpin = ui->remotePanel->findChild<QSpinBox*>("bpmDisplay");
-
     if (tapBtn) {
         connect(tapBtn, &QPushButton::clicked, this, [this, bpmSpin]() {
             if (!tapTimer.isValid()) {
                 tapTimer.start();
                 return;
             }
-
             qint64 interval = tapTimer.restart();
             if (interval >= 51 && interval <= 1360) {
                 int graphVal = delayMsToGraph(static_cast<int>(interval));
                 int realMs = graphToDelayMs(graphVal);
                 int bpm = std::clamp(static_cast<int>(std::round(60000.0 / realMs)), 44, 1176);
-
                 sendMidiSysExParam(4, graphVal); markPresetAsModified();
-
                 if (bpmSpin) {
                     bpmSpin->blockSignals(true);
                     bpmSpin->setValue(bpm);
                     bpmSpin->blockSignals(false);
                 }
-
                 ui->knobDelTime->blockSignals(true);
                 ui->knobDelTime->setValue(graphVal);
                 if (ui->valDelTime) {
@@ -584,13 +556,10 @@ MainWindow::MainWindow(QWidget *parent)
     if (bpmSpin) {
         connect(bpmSpin, &QSpinBox::valueChanged, this, [this](int bpm) {
             if (bpm <= 0) return;
-
             int targetMs = static_cast<int>(std::round(60000.0 / bpm));
             int graphVal = delayMsToGraph(targetMs);
             int realMs = graphToDelayMs(graphVal);
-
             sendMidiSysExParam(4, graphVal); markPresetAsModified();
-
             ui->knobDelTime->blockSignals(true);
             ui->knobDelTime->setValue(graphVal);
             if (ui->valDelTime) {
@@ -601,24 +570,17 @@ MainWindow::MainWindow(QWidget *parent)
         });
     }
 
-
-
-
     // Initialisation des potentiomètres
     setupKnobLabels();
     if (!m_workingPresets.isEmpty()) {
         applyPresetToUi(m_workingPresets[0], false);
     }
-
-
     // Connexion de la barre système MIDI
     connect(ui->refreshButton,    &QPushButton::clicked, this, [this] { refreshPorts(); });
     connect(ui->connectButton,    &QPushButton::clicked, this, [this] { connectMidi(); });
     connect(ui->disconnectButton, &QPushButton::clicked, this, [this] { disconnectMidi(); });
-
     ui->disconnectButton->setEnabled(false);
     connect(&midiTimer, &QTimer::timeout, this, [this] { readMidi(); });
-
     // Initialisation de l'affichage du Delay Time au démarrage
     if (ui->valDelTime && ui->knobDelTime) {
         ui->valDelTime->setTextFormat(Qt::RichText);
@@ -626,11 +588,12 @@ MainWindow::MainWindow(QWidget *parent)
         int initialMs = graphToDelayMs(initialGraphVal);
         ui->valDelTime->setText(QString("%1<br>%2 ms").arg(initialGraphVal).arg(initialMs));
     }
-
     m_currentPreset = 0;
     updatePresetDisplay();
     refreshPorts();
     setupShortcuts();
+    ui->presetDisplay->setFocusPolicy(Qt::ClickFocus);
+    this->setFocus();
     ui->btnCompare->setEnabled(false);
 }
 
@@ -651,11 +614,9 @@ MainWindow::~MainWindow()
 void MainWindow::setupKnobLabels()
 {
     if (ui->valDelTime) ui->valDelTime->setTextFormat(Qt::RichText);
-
     ui->knobRevLevel->onValueChanged     = [this](int v){ ui->valRevLevel->setText(QString::number(v));     sendMidiSysExParam(29, v); markPresetAsModified(); };
     ui->knobDelLevel->onValueChanged     = [this](int v){ ui->valDelLevel->setText(QString::number(v));     sendMidiSysExParam(28, v); markPresetAsModified(); };
     ui->knobDelFeedback->onValueChanged  = [this](int v){ ui->valDelFeedback->setText(QString::number(v));  sendMidiSysExParam(27, v); markPresetAsModified(); };
-
     ui->knobModRate->onValueChanged = [this](int v){
         int rate = std::clamp(v / 4, 0, 63); // Convertit 0..255 en 0..63 sur tout le tour
         ui->valModRate->setText(QString::number(rate));
@@ -665,15 +626,12 @@ void MainWindow::setupKnobLabels()
         sendMidiSysExParam(12, combined);
         markPresetAsModified();
     };
-
     ui->knobModIntensity->onValueChanged = [this](int v){ ui->valModIntensity->setText(QString::number(v)); sendMidiSysExParam(1, v); markPresetAsModified(); };
-
     ui->knobDelTime->onValueChanged = [this](int v){
         int delayMs = graphToDelayMs(v);
         ui->valDelTime->setText(QString("%1<br>%2 ms").arg(v).arg(delayMs));
         sendMidiSysExParam(4, v);
         markPresetAsModified();
-
         QSpinBox *bpmSpin = ui->remotePanel->findChild<QSpinBox*>("bpmDisplay");
         if (bpmSpin && delayMs > 0) {
             bpmSpin->blockSignals(true);
@@ -681,7 +639,6 @@ void MainWindow::setupKnobLabels()
             bpmSpin->blockSignals(false);
         }
     };
-
     auto sendModulationSysEx = [this]() {
         int type = std::clamp(ui->modSelector->value(), 0, 3);
         int rate = std::clamp(ui->knobModRate->value() / 4, 0, 63);
@@ -690,11 +647,9 @@ void MainWindow::setupKnobLabels()
         sendMidiSysExParam(12, combined);
         markPresetAsModified();
     };
-
     ui->modSelector->onSelectorChanged = [sendModulationSysEx](int) {
         sendModulationSysEx();
     };
-
     ui->knobGain->onValueChanged      = [this](int v){ ui->valGain->setText(QString::number(v));      sendMidiSysExParam(56, v); markPresetAsModified(); };
     ui->knobBass->onValueChanged      = [this](int v){ ui->valBass->setText(QString::number(v));      sendMidiSysExParam(21, v); markPresetAsModified(); };
     ui->knobMid->onValueChanged       = [this](int v){ ui->valMid->setText(QString::number(v));       sendMidiSysExParam(22, v); markPresetAsModified(); };
@@ -716,12 +671,10 @@ void MainWindow::createMenus()
     if (ui->actionQuit) {
         connect(ui->actionQuit, &QAction::triggered, this, &QWidget::close);
     }
-
     // Menu Settings -> MIDI Channel... (créé dans mainwindow.ui)
     if (ui->actionMIDI_Channel) {
         connect(ui->actionMIDI_Channel, &QAction::triggered, this, &MainWindow::openSettingsDialog);
     }
-
     // Menu Help -> About (créé dans mainwindow.ui)
     // Menu Help -> About
     if (ui->actionAbout) {
@@ -745,21 +698,17 @@ void MainWindow::createMenus()
             QDialog dlg(this);
             dlg.setWindowTitle("User Guide — GM40Remote");
             dlg.resize(760, 620);
-
             auto *layout = new QVBoxLayout(&dlg);
             auto *browser = new QTextBrowser(&dlg);
             browser->setOpenExternalLinks(true);
-
             QFile f(":/help.html");
             if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
                 browser->setHtml(QString::fromUtf8(f.readAll()));
             }
             layout->addWidget(browser);
-
             auto *btnBox = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
             connect(btnBox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
             layout->addWidget(btnBox);
-
             dlg.exec();
         });
     }
@@ -771,17 +720,16 @@ void MainWindow::createMenus()
 void MainWindow::openSettingsDialog()
 {
     QString oldDir = defaultLibraryDir();
-    SettingsDialog dlg(m_midiChannel, m_globalPowerSoak, m_globalPowerEq, oldDir, this);
+    SettingsDialog dlg(m_midiChannel, m_globalPowerSoak, m_globalPowerEq, m_channelCompPct, oldDir, this);
     if (dlg.exec() == QDialog::Accepted) {
         m_midiChannel     = dlg.selectedChannel();
         m_globalPowerSoak = dlg.isGlobalSoak();
         m_globalPowerEq   = dlg.isGlobalPowerEq();
+        m_channelCompPct  = dlg.channelCompensationPct();
         QString newDir    = dlg.defaultDirectory();
-
         // 1. Déplacement complet des fichiers vers le nouveau répertoire
         if (!newDir.isEmpty() && newDir != oldDir) {
             QDir().mkpath(newDir);
-
             QDir srcDir(oldDir);
             const QStringList files = srcDir.entryList({"*.conf", "*.gm40", "*.gmp"}, QDir::Files);
             for (const QString &fileName : files) {
@@ -790,43 +738,37 @@ void MainWindow::openSettingsDialog()
                 if (QFile::exists(dstPath)) QFile::remove(dstPath);
                 QFile::rename(srcPath, dstPath);
             }
-
             if (m_currentLibraryPath.startsWith(oldDir + "/")) {
                 QString fileName = QFileInfo(m_currentLibraryPath).fileName();
                 m_currentLibraryPath = newDir + "/" + fileName;
                 ui->lblPath->setText(QString("Current library file used : %1").arg(m_currentLibraryPath));
             }
-
             QString newFactoryPath = newDir + "/factory.gm40";
             if (!QFile::exists(newFactoryPath) && QFile::copy(":/factory.gm40", newFactoryPath)) {
                 QFile::setPermissions(newFactoryPath,
                                       QFileDevice::ReadOwner | QFileDevice::WriteOwner |
                                           QFileDevice::ReadGroup | QFileDevice::ReadOther);
             }
-
             QString fallbackDir = appDefaultFallbackDir();
             QDir().mkpath(fallbackDir);
             QSettings ptr(fallbackDir + "/.location", QSettings::IniFormat);
             ptr.setValue("defaultDir", newDir);
             ptr.sync();
-
             if (oldDir != fallbackDir) {
                 QDir().rmdir(oldDir);
             }
         }
-
         // 2. Sauvegarde les réglages dans GM40Remote.conf du répertoire actif
         QSettings settings(settingsFilePath(), QSettings::IniFormat);
         settings.setValue("midi/channel", m_midiChannel);
         settings.setValue("global/powerSoak", m_globalPowerSoak);
         settings.setValue("global/powerEq", m_globalPowerEq);
+        settings.setValue("global/channelCompPct", m_channelCompPct);
         if (!m_currentLibraryPath.isEmpty() && !m_currentLibraryPath.startsWith(":/")) {
             settings.setValue("paths/lastLibraryFile", m_currentLibraryPath);
         }
         settings.sync();
-
         sendSystemConfig();
-
         QString chText = (m_midiChannel == -1) ? "OMNI" : QString::number(m_midiChannel + 1);
         ui->midiLog->appendHtml(QString("<font color='#45e28a'>⚙️ Settings &amp; files moved to %1 (MIDI: %2 | Global Soak: %3 | Global EQ: %4)</font>")
                                     .arg(defaultLibraryDir())
@@ -846,24 +788,20 @@ void MainWindow::refreshPorts()
 {
     ui->inputCombo->clear();
     ui->outputCombo->clear();
-
     snd_seq_t *scanner = nullptr;
     if (snd_seq_open(&scanner, "default", SND_SEQ_OPEN_DUPLEX, 0) < 0) {
         ui->midiLog->appendHtml("<font color='#ff4d4d'>❌ Error: unable to open ALSA.</font>");
         return;
     }
-
     snd_seq_client_info_t *clientInfo;
     snd_seq_port_info_t *portInfo;
     snd_seq_client_info_alloca(&clientInfo);
     snd_seq_port_info_alloca(&portInfo);
     snd_seq_client_info_set_client(clientInfo, -1);
-
     while (snd_seq_query_next_client(scanner, clientInfo) >= 0) {
         int client = snd_seq_client_info_get_client(clientInfo);
         snd_seq_port_info_set_client(portInfo, client);
         snd_seq_port_info_set_port(portInfo, -1);
-
         while (snd_seq_query_next_port(scanner, portInfo) >= 0) {
             int port = snd_seq_port_info_get_port(portInfo);
             unsigned int caps = snd_seq_port_info_get_capability(portInfo);
@@ -878,12 +816,10 @@ void MainWindow::refreshPorts()
         }
     }
     snd_seq_close(scanner);
-
     // Restauration des derniers ports MIDI utilisés
     QSettings settings(settingsFilePath(), QSettings::IniFormat);
     QString savedIn  = settings.value("midi/inputPortName").toString();
     QString savedOut = settings.value("midi/outputPortName").toString();
-
     auto restoreCombo = [](QComboBox *combo, const QString &savedText) {
         if (savedText.isEmpty()) return;
         int idx = combo->findText(savedText);
@@ -898,10 +834,8 @@ void MainWindow::refreshPorts()
         }
         if (idx >= 0) combo->setCurrentIndex(idx);
     };
-
     restoreCombo(ui->inputCombo, savedIn);
     restoreCombo(ui->outputCombo, savedOut);
-
     ui->midiLog->appendHtml("<font color='#45e28a'>🔄 Physical MIDI ports refreshed.</font>");
 }
 
@@ -930,65 +864,54 @@ bool MainWindow::parsePort(const QString &value, int &client, int &port)
 void MainWindow::connectMidi()
 {
     if (seq) return;
-
     if (snd_seq_open(&seq, "default", SND_SEQ_OPEN_DUPLEX, SND_SEQ_NONBLOCK) < 0) {
         QMessageBox::critical(this, "ALSA", "Unable to open ALSA MIDI subsystem.");
         seq = nullptr;
         return;
     }
-
+    // Agrandit le buffer d'entrée ALSA pour recevoir sans perte le dump complet (4108 octets)
+    snd_seq_set_input_buffer_size(seq, 16384);
     snd_seq_set_client_name(seq, "GM40 Remote");
-
     localPort = snd_seq_create_simple_port(seq, "GM40 MIDI",
                                            SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_SUBS_WRITE |
                                                SND_SEQ_PORT_CAP_READ  | SND_SEQ_PORT_CAP_SUBS_READ,
                                            SND_SEQ_PORT_TYPE_APPLICATION);
-
     if (localPort < 0) {
         snd_seq_close(seq);
         seq = nullptr;
         QMessageBox::critical(this, "ALSA", "Unable to create virtual MIDI port.");
         return;
     }
-
     QString inData = ui->inputCombo->currentData().toString();
     QString outData = ui->outputCombo->currentData().toString();
-
     int inputClient, inputPort, outputClient, outputPort;
     if (!parsePort(inData, inputClient, inputPort) || !parsePort(outData, outputClient, outputPort)) {
         disconnectMidi();
         QMessageBox::warning(this, "MIDI", "Please select a valid physical interface port.");
         return;
     }
-
     int resultIn = snd_seq_connect_from(seq, localPort, inputClient, inputPort);
     int resultOut = snd_seq_connect_to(seq, localPort, outputClient, outputPort);
-
     if (resultIn < 0 || resultOut < 0) {
         ui->midiLog->appendHtml("<font color='#ff4d4d'>❌ Hardware routing error: please check cables.</font>");
         disconnectMidi();
         return;
     }
-
     // Sauvegarde des ports MIDI sélectionnés dans GM40Remote.conf
     QSettings settings(settingsFilePath(), QSettings::IniFormat);
     settings.setValue("midi/inputPortName", ui->inputCombo->currentText());
     settings.setValue("midi/outputPortName", ui->outputCombo->currentText());
-
     setLedActive(ui->ledMidiConnected, true);
     setLedActive(ui->ledAmpSynced, false);
     ui->disconnectButton->setEnabled(true);
     ui->midiLog->appendHtml("<font color='#45e28a'>🟢 MIDI connection established with hardware interface.</font>");
-
     m_initialSyncDone = false;
+    m_sysexRxBuffer.clear();
     midiTimer.start(10);
-
     // Demande automatique de l'état de l'ampli 100 ms après la connexion
     QTimer::singleShot(100, this, [this]() {
         requestAmpState();
-
         QString backupPath = defaultLibraryDir() + "/backup_gm40.gm40";
-
         if (!QFile::exists(backupPath)) {
             ui->midiLog->appendHtml("<font color='#ffb52c'>ℹ️ First connection: importing all 128 presets from amplifier...</font>");
             QTimer::singleShot(400, this, [this]() { startFullBackup(false); });
@@ -997,16 +920,19 @@ void MainWindow::connectMidi()
             QMessageBox syncBox(this);
             syncBox.setWindowTitle("Synchronize Amplifier & Library");
             syncBox.setIcon(QMessageBox::Question);
-            syncBox.setText("Amplifier connected. How do you want to synchronize your 128 presets?");
-            QPushButton *btnAmpToPc = syncBox.addButton("Amp → PC (Read Amp)", QMessageBox::ActionRole);
-            QPushButton *btnPcToAmp = syncBox.addButton("PC → Amp (Write Library)", QMessageBox::ActionRole);
+            syncBox.setText("Amplifier connected. Do you want to synchronize your 128 presets?");
+            QPushButton *btnAmpToPc = syncBox.addButton("Yes, from AMP", QMessageBox::ActionRole);
+            QPushButton *btnPcToAmp = syncBox.addButton("Yes, from PC", QMessageBox::ActionRole);
             syncBox.addButton("Skip", QMessageBox::RejectRole);
-
             syncBox.exec();
             if (syncBox.clickedButton() == btnAmpToPc) {
                 startFullBackup(false);
             } else if (syncBox.clickedButton() == btnPcToAmp) {
                 startFullRestore();
+            } else {
+                // Skip : lit uniquement le preset actif en cours sur l'ampli
+                m_initialSyncDone = false;
+                requestAmpState();
             }
         }
     });
@@ -1016,9 +942,14 @@ void MainWindow::connectMidi()
 
 
 
+
 void MainWindow::disconnectMidi()
 {
     midiTimer.stop();
+    m_restoreTimeoutTimer.stop();
+    m_isRestoring = false;
+    m_isBackingUp = false;
+    m_sysexRxBuffer.clear();
     if (seq) {
         snd_seq_close(seq);
         seq = nullptr;
@@ -1026,10 +957,12 @@ void MainWindow::disconnectMidi()
     localPort = -1;
     setLedActive(ui->ledMidiConnected, false);
     setLedActive(ui->ledAmpSynced, false);
-
     if (ui->disconnectButton) ui->disconnectButton->setEnabled(false);
-    if (ui->midiLog) ui->midiLog->appendHtml("<font color='#ffb52c'>🟡 MIDI disconnected.</font>");
+    if (ui->btnRestore)       ui->btnRestore->setEnabled(true);
+    if (ui->btnBackup)        ui->btnBackup->setEnabled(true);
+    if (ui->midiLog)          ui->midiLog->appendHtml("<font color='#ffb52c'>🟡 MIDI disconnected.</font>");
 }
+
 
 
 
@@ -1039,23 +972,18 @@ void MainWindow::disconnectMidi()
 void MainWindow::readMidi()
 {
     if (!seq) return;
-
     snd_seq_event_t *event = nullptr;
     bool presetChanged = false;
     bool receivedFullDump = false;
-
     while (snd_seq_event_input(seq, &event) >= 0) {
         if (!event) break;
-
         // 1. Changement de Preset (Program Change) filtré sur m_midiChannel
         if (event->type == SND_SEQ_EVENT_PGMCHANGE) {
             if (m_midiChannel != -1 && event->data.control.channel != m_midiChannel) {
                 snd_seq_free_event(event);
                 continue;
             }
-
             int pgm = std::clamp(static_cast<int>(event->data.control.value), 0, 127);
-
             if (pgm != m_currentPreset) {
                 if (!m_isComparingOriginal) {
                     m_workingPresets[m_currentPreset] = captureCurrentUiState();
@@ -1064,26 +992,128 @@ void MainWindow::readMidi()
                 m_currentPreset = pgm;
                 presetChanged = true;
             }
-
             QString presetName = (pgm < m_workingPresets.size())
                                      ? m_workingPresets[pgm].name
                                      : QString("Preset %1").arg(pgm + 1);
-
             ui->midiLog->appendHtml(QString("<font color='#45e28a'>📥 [RX Ch.%1] Program Change -> %2 (%3)</font>")
                                         .arg(m_midiChannel + 1)
                                         .arg(pgm + 1)
                                         .arg(presetName));
         }
-        // 2. Décodage du protocole SysEx GrandMeister 40 (Trame Courte et Longue)
+        // 2. Décodage du protocole SysEx GrandMeister 40 (Réassemblage des fragments ALSA)
         else if (event->type == SND_SEQ_EVENT_SYSEX || (event->flags & SND_SEQ_EVENT_LENGTH_MASK) == SND_SEQ_EVENT_LENGTH_VARIABLE) {
-            const auto *data = static_cast<const unsigned char *>(event->data.ext.ptr);
-            unsigned int len = event->data.ext.len;
-
-            if (data && len >= 14 && data[0] == 0xF0 && data[1] == 0x00 && data[2] == 0x20 && data[3] == 0x44) {
-
+            const auto *chunk = static_cast<const char *>(event->data.ext.ptr);
+            unsigned int chunkLen = event->data.ext.len;
+            if (chunk && chunkLen > 0) {
+                if (static_cast<unsigned char>(chunk[0]) == 0xF0) {
+                    m_sysexRxBuffer.clear();
+                }
+                m_sysexRxBuffer.append(chunk, static_cast<int>(chunkLen));
+            }
+            // Attend d'avoir reçu le marqueur de fin SysEx 0xF7
+            if (m_sysexRxBuffer.isEmpty() || static_cast<unsigned char>(m_sysexRxBuffer.back()) != 0xF7) {
+                snd_seq_free_event(event);
+                continue;
+            }
+            const auto *data = reinterpret_cast<const unsigned char *>(m_sysexRxBuffer.constData());
+            unsigned int len = static_cast<unsigned int>(m_sysexRxBuffer.size());
+            if (len >= 12 && data[0] == 0xF0 && data[1] == 0x00 && data[2] == 0x20 && data[3] == 0x44 && data[7] != 0x09) {
                 // Allume la LED verte : l'amplificateur GM40 est bien synchronisé
                 setLedActive(ui->ledAmpSynced, true);
-
+                // Ignore l'écho de confirmation renvoyé par l'ampli dans les 150 ms suivant notre envoi
+                // (AVANT de neutraliser les callbacks onValueChanged !)
+                if (len == 15 && data[10] == m_lastTxParamId && m_lastTxTimer.isValid() && m_lastTxTimer.elapsed() < 150) {
+                    m_sysexRxBuffer.clear();
+                    snd_seq_free_event(event);
+                    continue;
+                }
+                // --- TRAME ALL PRESETS DUMP (4108 octets, commandType == 0x41) ---
+                if (data[9] == 0x41 && len >= 4108) {
+                    auto read14BitAt = [&](int idx) -> int {
+                        return std::clamp((data[idx] * 128) + data[idx + 1], 0, 255);
+                    };
+                    int soakValues[] = {0, 32, 64, 96, 124};
+                    int startIndex = 10;
+                    for (int i = 0; i < 128; ++i) {
+                        PresetData &p = m_workingPresets[i];
+                        p.number        = i + 1;
+                        p.gain          = read14BitAt(startIndex);
+                        p.bass          = read14BitAt(startIndex + 2);
+                        p.mid           = read14BitAt(startIndex + 4);
+                        p.volume        = read14BitAt(startIndex + 6);
+                        p.treble        = read14BitAt(startIndex + 8);
+                        p.resonance     = read14BitAt(startIndex + 10);
+                        p.presence      = read14BitAt(startIndex + 12);
+                        p.reverb        = read14BitAt(startIndex + 14);
+                        p.delayLevel    = read14BitAt(startIndex + 16);
+                        p.delayTime     = read14BitAt(startIndex + 18);
+                        p.delayFeedback = read14BitAt(startIndex + 20);
+                        p.modIntensity  = read14BitAt(startIndex + 22);
+                        p.modType       = read14BitAt(startIndex + 24);
+                        int qqByte      = data[startIndex + 30];
+                        int rrByte      = data[startIndex + 31];
+                        p.noiseGate     = ((qqByte % 2) != 0) ? 127 : 0;
+                        p.channelType   = std::clamp(rrByte % 4, 0, 3) * 42;
+                        p.channelBoost  = (((rrByte / 4) % 2) != 0) ? 127 : 0;
+                        p.fxLoop        = (((rrByte / 8) % 2) != 0) ? 127 : 0;
+                        int soakId      = std::clamp((rrByte / 16) % 8, 0, 4);
+                        p.powerSoak     = soakValues[soakId];
+                        startIndex += 32;
+                    }
+                    m_isBackingUp = false;
+                    m_backupReceivedCount = 128;
+                    ui->btnBackup->setEnabled(true);
+                    m_originalPresets = m_workingPresets;
+                    applyPresetToUi(m_workingPresets[m_currentPreset], false);
+                    ui->lblCompStatus->setText("Original ●   Modified ○");
+                    ui->btnCompare->setEnabled(false);
+                    ui->midiLog->appendHtml("<font color='#45e28a'>✅ Full dump complete: all 128/128 presets retrieved in a single SysEx block!</font>");
+                    if (m_backupAskFilePath) {
+                        QString file = QFileDialog::getSaveFileName(this, "Save Amplifier Backup",
+                                                                    defaultLibraryDir() + "/backup_gm40.gm40",
+                                                                    "GM40 Files (*.gm40)");
+                        if (!file.isEmpty()) {
+                            if (!file.endsWith(".gm40", Qt::CaseInsensitive)) file += ".gm40";
+                            saveGm40File(file);
+                        }
+                    } else {
+                        saveGm40File(defaultLibraryDir() + "/backup_gm40.gm40");
+                    }
+                    m_sysexRxBuffer.clear();
+                    snd_seq_free_event(event);
+                    continue;
+                }
+                // --- TRAME ACK / NAK (commandType == 0x4F) lors du Restore ---
+                if (data[9] == 0x4F && len >= 11) {
+                    if (m_isRestoring) {
+                        if (data[10] == 0x7F) {
+                            m_restoreIndex++;
+                            if (m_restoreIndex < 128) {
+                                sendPresetToAmp(m_restoreIndex, m_originalPresets[m_restoreIndex]);
+                                m_restoreTimeoutTimer.start(400);
+                            } else {
+                                m_isRestoring = false;
+                                m_restoreTimeoutTimer.stop();
+                                m_workingPresets = m_originalPresets;
+                                m_isComparingOriginal = false;
+                                applyPresetToUi(m_workingPresets[m_currentPreset], false);
+                                updatePresetDisplay();
+                                ui->lblCompStatus->setText("Original ●   Modified ○");
+                                ui->btnCompare->setEnabled(false);
+                                ui->btnRestore->setEnabled(true);
+                                ui->btnBackup->setEnabled(true);
+                                sendMidiProgramChange(m_currentPreset);
+                                ui->midiLog->appendHtml("<font color='#45e28a'>✅ Restore complete: all 128 presets verified &amp; written to amplifier!</font>");
+                            }
+                        } else {
+                            sendPresetToAmp(m_restoreIndex, m_originalPresets[m_restoreIndex]);
+                            m_restoreTimeoutTimer.start(400);
+                        }
+                    }
+                    m_sysexRxBuffer.clear();
+                    snd_seq_free_event(event);
+                    continue;
+                }
                 // Neutralisation temporaire des callbacks pour éviter le renvoi en boucle vers l'ampli
                 auto backupGain         = ui->knobGain->onValueChanged;         ui->knobGain->onValueChanged = nullptr;
                 auto backupVolume       = ui->knobVolume->onValueChanged;       ui->knobVolume->onValueChanged = nullptr;
@@ -1098,7 +1128,6 @@ void MainWindow::readMidi()
                 auto backupDelTime      = ui->knobDelTime->onValueChanged;      ui->knobDelTime->onValueChanged = nullptr;
                 auto backupModRate      = ui->knobModRate->onValueChanged;      ui->knobModRate->onValueChanged = nullptr;
                 auto backupModIntensity = ui->knobModIntensity->onValueChanged; ui->knobModIntensity->onValueChanged = nullptr;
-
                 ui->btnBoost->blockSignals(true);
                 ui->btnReverbSwitch->blockSignals(true);
                 ui->btnFxLoop->blockSignals(true);
@@ -1106,22 +1135,17 @@ void MainWindow::readMidi()
                 ui->btnMute->blockSignals(true);
                 ui->channelSelector->blockSignals(true);
                 ui->modSelector->blockSignals(true);
-
                 QToolButton *btnMod = ui->remotePanel->findChild<QToolButton*>("btnModSwitch");
                 QToolButton *btnDel = ui->remotePanel->findChild<QToolButton*>("btnDelaySwitch");
                 if (btnMod) btnMod->blockSignals(true);
                 if (btnDel) btnDel->blockSignals(true);
-
                 // --- TRAME COURTE (15 octets) : Modification d'un paramètre unique ---
                 if (len == 15) {
-                    int paramID = *(data + 10);
-                    int graphVal = (*(data + 11) * 128) + *(data + 12);
+                    int paramID = data[10];
+                    int graphVal = (data[11] * 128) + data[12];
                     bool isButtonOn = (graphVal != 0);
-
-                    // Affichage simplifié dans le journal MIDI
                     ui->midiLog->appendHtml(QString("<font color='#45e28a'>📥 [RX] %1</font>")
                                                 .arg(formatSysExLog(paramID, graphVal)));
-
                     switch (paramID) {
                     case 56: ui->knobGain->setValue(graphVal);         ui->valGain->setText(QString::number(graphVal)); break;
                     case 57: ui->knobVolume->setValue(graphVal);       ui->valVolume->setText(QString::number(graphVal)); break;
@@ -1134,7 +1158,6 @@ void MainWindow::readMidi()
                     case 28: ui->knobDelLevel->setValue(graphVal);     ui->valDelLevel->setText(QString::number(graphVal)); break;
                     case 27: ui->knobDelFeedback->setValue(graphVal);  ui->valDelFeedback->setText(QString::number(graphVal)); break;
                     case 1:  ui->knobModIntensity->setValue(graphVal); ui->valModIntensity->setText(QString::number(graphVal)); break;
-
                     case 12: {
                         int modType = std::clamp(graphVal / 64, 0, 3);
                         int modRate = (graphVal == 255) ? 63 : (graphVal % 64);
@@ -1143,7 +1166,6 @@ void MainWindow::readMidi()
                         ui->valModRate->setText(QString::number(modRate));
                         break;
                     }
-
                     case 30: {
                         int soakId = std::clamp(static_cast<int>(std::round(graphVal / 31.0)), 0, 4);
                         if (QAbstractButton *targetBtn = m_powerSoakGroup->button(soakId)) {
@@ -1153,9 +1175,7 @@ void MainWindow::readMidi()
                         }
                         break;
                     }
-
                     case 31: ui->channelSelector->setValue(std::clamp(static_cast<int>(std::round(graphVal / 42.0)), 0, 3)); break;
-
                     case 4: {
                         int delayMs = graphToDelayMs(graphVal);
                         ui->knobDelTime->setValue(graphVal);
@@ -1181,160 +1201,104 @@ void MainWindow::readMidi()
                     default: break;
                     }
                 }
-
                 // --- TRAME CONFIG SYSTÈME (commandType == 0x50) ---
-                else if (len >= 15 && *(data + 9) == 0x50) {
+                else if (len >= 15 && data[9] == 0x50) {
                     ui->midiLog->appendHtml("<font color='#45e28a'>📥 [RX] Amplifier system configuration synchronized.</font>");
-
-                    int globalFlags = *(data + 10);
-                    // Bit à 0 = Mode Global activé
+                    int globalFlags = data[10];
                     m_globalPowerSoak = (globalFlags & 0x01) == 0;
                     m_globalPowerEq   = (globalFlags & 0x02) == 0;
-
-                    m_lastMutesByte = *(data + 11);
-                    bool globalMute = (m_lastMutesByte & 0x01) != 0; // Bit 0 : Global Mute
-                    bool delayMute  = (m_lastMutesByte & 0x02) != 0; // Bit 1 : Mute Delay
-                    bool reverbMute = (m_lastMutesByte & 0x04) != 0; // Bit 2 : Mute Reverb
-                    bool fxMute     = (m_lastMutesByte & 0x08) != 0; // Bit 3 : Mute Modulation / FX
-
+                    m_lastMutesByte = data[11];
+                    bool globalMute = (m_lastMutesByte & 0x01) != 0;
+                    bool delayMute  = (m_lastMutesByte & 0x02) != 0;
+                    bool reverbMute = (m_lastMutesByte & 0x04) != 0;
+                    bool fxMute     = (m_lastMutesByte & 0x08) != 0;
                     ui->btnMute->setChecked(globalMute);
                     ui->btnReverbSwitch->setChecked(!reverbMute);
                     if (btnMod) btnMod->setChecked(!fxMute);
                     if (btnDel) btnDel->setChecked(!delayMute);
                 }
-
-
-
-
-                // --- TRAME LONGUE (47 octets) : Dump de Preset complet ---
+                // --- TRAME LONGUE (47 octets) : Dump de Preset unitaire ---
                 else if (len == 47) {
                     auto read14Bit = [&](int msbIdx) -> int {
-                        return std::clamp((*(data + msbIdx) * 128) + *(data + msbIdx + 1), 0, 255);
+                        return std::clamp((data[msbIdx] * 128) + data[msbIdx + 1], 0, 255);
                     };
-
-                    // MODE BACKUP COMPLET : enregistrement silencieux dans m_workingPresets[0..127]
-                    if (m_isBackingUp) {
-                        m_backupReceivedCount++;
-                        int byte11 = static_cast<int>(*(data + 11));
-                        int byte12 = static_cast<int>(*(data + 12));
-                        int slotIdx = std::clamp((byte11 > 0) ? byte11 : byte12, 0, 127);
-
-                        PresetData &p = m_workingPresets[slotIdx];
-                        p.number        = slotIdx + 1;
-                        p.gain          = read14Bit(13);
-                        p.bass          = read14Bit(15);
-                        p.mid           = read14Bit(17);
-                        p.volume        = read14Bit(19);
-                        p.treble        = read14Bit(21);
-                        p.resonance     = read14Bit(23);
-                        p.presence      = read14Bit(25);
-                        p.reverb        = read14Bit(27);
-                        p.delayLevel    = read14Bit(29);
-                        p.delayTime     = read14Bit(31);
-                        p.delayFeedback = read14Bit(33);
-                        p.modIntensity  = read14Bit(35);
-                        p.modType       = read14Bit(37);
-
-                        int qqByte      = *(data + 43);
-                        int rrByte      = *(data + 44);
-                        p.noiseGate     = ((qqByte % 2) != 0) ? 127 : 0;
-                        p.channelType   = std::clamp(rrByte % 4, 0, 3) * 42;
-                        p.channelBoost  = (((rrByte / 4) % 2) != 0) ? 127 : 0;
-                        p.fxLoop        = (((rrByte / 8) % 2) != 0) ? 127 : 0;
-
-                        int soakValues[] = {0, 32, 64, 96, 124};
-                        int soakId      = std::clamp((rrByte / 16) % 8, 0, 4);
-                        p.powerSoak     = soakValues[soakId];
+                    bool isFirstSync = !m_initialSyncDone;
+                    bool isEditBuffer = (data[10] == 0x7F && data[11] == 0x7F);
+                    if (!isEditBuffer || isFirstSync) {
+                        m_currentPreset = std::clamp(static_cast<int>(data[12]), 0, 127);
+                        presetChanged = true;
+                        m_initialSyncDone = true;
                     }
-                    // MODE NORMAL : synchronisation du preset actif à l'écran
-                    else {
-                        bool isFirstSync = !m_initialSyncDone;
-                        bool isEditBuffer = (*(data + 10) == 0x7F && *(data + 11) == 0x7F);
-                        if (!isEditBuffer || isFirstSync) {
-                            m_currentPreset = std::clamp(static_cast<int>(*(data + 12)), 0, 127);
-                            presetChanged = true;
-                            m_initialSyncDone = true;
+                    receivedFullDump = true;
+                    QString presetName = (m_currentPreset < m_workingPresets.size())
+                                             ? m_workingPresets[m_currentPreset].name
+                                             : QString("Preset %1").arg(m_currentPreset + 1);
+
+                    ui->midiLog->appendHtml(QString("<font color='#45e28a'>📥 [RX] Full parameters for Preset %1 (%2) loaded.</font>")
+                                                .arg(m_currentPreset + 1)
+                                                .arg(presetName));
+                    int valGain      = read14Bit(13);
+                    int valBass      = read14Bit(15);
+                    int valMid       = read14Bit(17);
+                    int valVolume    = read14Bit(19);
+                    int valTreble    = read14Bit(21);
+                    int valResonance = read14Bit(23);
+                    int valPresence  = read14Bit(25);
+                    int valRevLevel  = read14Bit(27);
+                    int valDelLevel  = read14Bit(29);
+                    int valDelTime   = read14Bit(31);
+                    int valDelFb     = read14Bit(33);
+                    int valModInt    = read14Bit(35);
+                    int valModType   = read14Bit(37);
+                    ui->knobGain->setValue(valGain);              ui->valGain->setText(QString::number(valGain));
+                    ui->knobBass->setValue(valBass);              ui->valBass->setText(QString::number(valBass));
+                    ui->knobMid->setValue(valMid);                ui->valMid->setText(QString::number(valMid));
+                    ui->knobVolume->setValue(valVolume);          ui->valVolume->setText(QString::number(valVolume));
+                    ui->knobTreble->setValue(valTreble);          ui->valTreble->setText(QString::number(valTreble));
+                    if (!m_globalPowerEq || isFirstSync) {
+                        ui->knobResonance->setValue(valResonance);    ui->valResonance->setText(QString::number(valResonance));
+                        ui->knobPresence->setValue(valPresence);      ui->valPresence->setText(QString::number(valPresence));
+                    }
+                    ui->knobRevLevel->setValue(valRevLevel);      ui->valRevLevel->setText(QString::number(valRevLevel));
+                    ui->knobDelLevel->setValue(valDelLevel);      ui->valDelLevel->setText(QString::number(valDelLevel));
+                    ui->knobDelFeedback->setValue(valDelFb);      ui->valDelFeedback->setText(QString::number(valDelFb));
+                    ui->knobModIntensity->setValue(valModInt);    ui->valModIntensity->setText(QString::number(valModInt));
+                    int modType = std::clamp(valModType / 64, 0, 3);
+                    int modRate = (valModType == 255) ? 63 : (valModType % 64);
+                    ui->modSelector->setValue(modType);
+                    ui->knobModRate->setValue(modRate * 4);
+                    ui->valModRate->setText(QString::number(modRate));
+                    int delayMs = graphToDelayMs(valDelTime);
+                    ui->knobDelTime->setValue(valDelTime);
+                    if (ui->valDelTime) {
+                        ui->valDelTime->setTextFormat(Qt::RichText);
+                        ui->valDelTime->setText(QString("%1<br>%2 ms").arg(valDelTime).arg(delayMs));
+                    }
+                    QSpinBox *bpmSpin = ui->remotePanel->findChild<QSpinBox*>("bpmDisplay");
+                    if (bpmSpin && delayMs > 0) {
+                        bpmSpin->blockSignals(true);
+                        bpmSpin->setValue(std::clamp(static_cast<int>(std::round(60000.0 / delayMs)), 44, 1176));
+                        bpmSpin->blockSignals(false);
+                    }
+                    int qqByte = data[43];
+                    int rrByte = data[44];
+                    ui->btnNoiseGate->setChecked((qqByte % 2) != 0);
+                    ui->channelSelector->setValue(std::clamp(rrByte % 4, 0, 3));
+                    ui->btnBoost->setChecked(((rrByte / 4) % 2) != 0);
+                    ui->btnFxLoop->setChecked(((rrByte / 8) % 2) != 0);
+                    if (!m_globalPowerSoak || isFirstSync) {
+                        int soakId = std::clamp((rrByte / 16) % 8, 0, 4);
+                        if (QAbstractButton *targetBtn = m_powerSoakGroup->button(soakId)) {
+                            m_powerSoakGroup->blockSignals(true);
+                            targetBtn->setChecked(true);
+                            m_powerSoakGroup->blockSignals(false);
                         }
-                        receivedFullDump = true;
+                    }
 
-                        QString presetName = (m_currentPreset < m_workingPresets.size())
-                                                 ? m_workingPresets[m_currentPreset].name
-                                                 : QString("Preset %1").arg(m_currentPreset + 1);
-
-                        ui->midiLog->appendHtml(QString("<font color='#45e28a'>📥 [RX] Full parameters for Preset %1 (%2) loaded.</font>")
-                                                    .arg(m_currentPreset + 1)
-                                                    .arg(presetName));
-
-                        // 2. Lecture des potentiomètres (startIndex = 13)
-                        int valGain      = read14Bit(13);
-                        int valBass      = read14Bit(15);
-                        int valMid       = read14Bit(17);
-                        int valVolume    = read14Bit(19);
-                        int valTreble    = read14Bit(21);
-                        int valResonance = read14Bit(23);
-                        int valPresence  = read14Bit(25);
-                        int valRevLevel  = read14Bit(27);
-                        int valDelLevel  = read14Bit(29);
-                        int valDelTime   = read14Bit(31);
-                        int valDelFb     = read14Bit(33);
-                        int valModInt    = read14Bit(35);
-                        int valModType   = read14Bit(37);
-
-                        ui->knobGain->setValue(valGain);              ui->valGain->setText(QString::number(valGain));
-                        ui->knobBass->setValue(valBass);              ui->valBass->setText(QString::number(valBass));
-                        ui->knobMid->setValue(valMid);                ui->valMid->setText(QString::number(valMid));
-                        ui->knobVolume->setValue(valVolume);          ui->valVolume->setText(QString::number(valVolume));
-                        ui->knobTreble->setValue(valTreble);          ui->valTreble->setText(QString::number(valTreble));
-
-                        if (!m_globalPowerEq || isFirstSync) {
-                            ui->knobResonance->setValue(valResonance);    ui->valResonance->setText(QString::number(valResonance));
-                            ui->knobPresence->setValue(valPresence);      ui->valPresence->setText(QString::number(valPresence));
-                        }
-
-                        ui->knobRevLevel->setValue(valRevLevel);      ui->valRevLevel->setText(QString::number(valRevLevel));
-                        ui->knobDelLevel->setValue(valDelLevel);      ui->valDelLevel->setText(QString::number(valDelLevel));
-                        ui->knobDelFeedback->setValue(valDelFb);      ui->valDelFeedback->setText(QString::number(valDelFb));
-                        ui->knobModIntensity->setValue(valModInt);    ui->valModIntensity->setText(QString::number(valModInt));
-
-                        int modType = std::clamp(valModType / 64, 0, 3);
-                        int modRate = (valModType == 255) ? 63 : (valModType % 64);
-                        ui->modSelector->setValue(modType);
-                        ui->knobModRate->setValue(modRate * 4);
-                        ui->valModRate->setText(QString::number(modRate));
-
-                        int delayMs = graphToDelayMs(valDelTime);
-                        ui->knobDelTime->setValue(valDelTime);
-                        if (ui->valDelTime) {
-                            ui->valDelTime->setTextFormat(Qt::RichText);
-                            ui->valDelTime->setText(QString("%1<br>%2 ms").arg(valDelTime).arg(delayMs));
-                        }
-                        QSpinBox *bpmSpin = ui->remotePanel->findChild<QSpinBox*>("bpmDisplay");
-                        if (bpmSpin && delayMs > 0) {
-                            bpmSpin->blockSignals(true);
-                            bpmSpin->setValue(std::clamp(static_cast<int>(std::round(60000.0 / delayMs)), 44, 1176));
-                            bpmSpin->blockSignals(false);
-                        }
-
-                        // 3. Lecture des octets qqByte (index 43) et rrByte (index 44)
-                        int qqByte = *(data + 43);
-                        int rrByte = *(data + 44);
-
-                        ui->btnNoiseGate->setChecked((qqByte % 2) != 0);
-                        ui->channelSelector->setValue(std::clamp(rrByte % 4, 0, 3));
-                        ui->btnBoost->setChecked(((rrByte / 4) % 2) != 0);
-                        ui->btnFxLoop->setChecked(((rrByte / 8) % 2) != 0);
-
-                        if (!m_globalPowerSoak || isFirstSync) {
-                            int soakId = std::clamp((rrByte / 16) % 8, 0, 4);
-                            if (QAbstractButton *targetBtn = m_powerSoakGroup->button(soakId)) {
-                                m_powerSoakGroup->blockSignals(true);
-                                targetBtn->setChecked(true);
-                                m_powerSoakGroup->blockSignals(false);
-                            }
-                        }
+                    if (isFirstSync && m_currentPreset >= 0 && m_currentPreset < m_workingPresets.size()) {
+                        m_workingPresets[m_currentPreset] = captureCurrentUiState();
                     }
                 }
-
                 // Restauration des liaisons
                 ui->knobGain->onValueChanged         = backupGain;
                 ui->knobVolume->onValueChanged       = backupVolume;
@@ -1349,7 +1313,6 @@ void MainWindow::readMidi()
                 ui->knobDelTime->onValueChanged      = backupDelTime;
                 ui->knobModRate->onValueChanged      = backupModRate;
                 ui->knobModIntensity->onValueChanged = backupModIntensity;
-
                 ui->btnBoost->blockSignals(false);
                 ui->btnReverbSwitch->blockSignals(false);
                 ui->btnFxLoop->blockSignals(false);
@@ -1360,10 +1323,10 @@ void MainWindow::readMidi()
                 if (btnMod) btnMod->blockSignals(false);
                 if (btnDel) btnDel->blockSignals(false);
             }
+            m_sysexRxBuffer.clear();
         }
         snd_seq_free_event(event);
     }
-
     if (presetChanged) {
         ui->remotePanel->blockSignals(true);
         updatePresetDisplay();
@@ -1382,14 +1345,13 @@ void MainWindow::readMidi()
 
 
 
+
 void MainWindow::sendMidiSysExParam(int paramID, int value255)
 {
     if (!seq) return;
-
     int clamped = std::clamp(value255, 0, 255);
     unsigned char msb = static_cast<unsigned char>((clamped >> 7) & 0x7F);
     unsigned char lsb = static_cast<unsigned char>(clamped & 0x7F);
-
     unsigned char sysex[15] = {
         0xF0, 0x00, 0x20, 0x44,
         0x00, 0x10, 0x00, 0x09, 0x00, 0x04,
@@ -1399,14 +1361,12 @@ void MainWindow::sendMidiSysExParam(int paramID, int value255)
         0x00,
         0xF7
     };
-
     // Checksum XOR Hughes & Kettner GM40 (octets 4 à 12 ^ 0x14)
     unsigned char xorSum = 0x14;
     for (int i = 4; i <= 12; ++i) {
         xorSum ^= sysex[i];
     }
     sysex[13] = xorSum & 0x7F;
-
     snd_seq_event_t ev;
     snd_seq_ev_clear(&ev);
     snd_seq_ev_set_source(&ev, localPort);
@@ -1415,7 +1375,9 @@ void MainWindow::sendMidiSysExParam(int paramID, int value255)
     snd_seq_ev_set_sysex(&ev, sizeof(sysex), sysex);
     snd_seq_event_output(seq, &ev);
     snd_seq_drain_output(seq);
-
+    //délai pour éliminer l'écho de l'ampli (confirmation de réception d'un ordre)
+    m_lastTxParamId = paramID;
+    m_lastTxTimer.restart();
     QString hexStr;
     for (int i = 0; i < 15; ++i) {
         hexStr += QString("%1 ").arg(sysex[i], 2, 16, QLatin1Char('0')).toUpper();
@@ -1423,7 +1385,6 @@ void MainWindow::sendMidiSysExParam(int paramID, int value255)
     // Remplacez l'affichage hexadécimal à la fin de sendMidiSysExParam() par :
     ui->midiLog->appendHtml(QString("<font color='#ff4d4d'>📤 [TX] %1</font>")
                                 .arg(formatSysExLog(paramID, clamped)));
-
 }
 
 
@@ -1745,7 +1706,9 @@ void MainWindow::applyPresetToUi(const PresetData &p, bool sendToAmp)
 
     // 1. Mise à jour du nom et du canal
     ui->presetDisplay->setText(p.name);
-    ui->channelSelector->setValue(std::clamp(static_cast<int>(std::round(p.channelType / 42.0)), 0, 3));
+    int chIdx = std::clamp(static_cast<int>(std::round(p.channelType / 42.0)), 0, 3);
+    ui->channelSelector->setValue(chIdx);
+    m_lastChannelIndex = chIdx;
 
     // 2. Potentiomètres Préampli et Effets
     ui->knobGain->setValue(p.gain);
@@ -1821,6 +1784,7 @@ void MainWindow::applyPresetToUi(const PresetData &p, bool sendToAmp)
 
 
 
+
 QString MainWindow::formatSysExLog(int paramID, int value255) const
 {
     const QStringList channels = {"Clean", "Crunch", "Lead", "Ultra"};
@@ -1874,13 +1838,7 @@ QString MainWindow::formatSysExLog(int paramID, int value255) const
 
 void MainWindow::openPresetSelectorDialog()
 {
-    QStringList names;
-    names.reserve(m_workingPresets.size());
-    for (const auto &p : m_workingPresets) {
-        names.append(p.name);
-    }
-
-    PresetSelectorDialog dlg(names, m_currentPreset, this);
+    PresetSelectorDialog dlg(m_workingPresets, m_currentPreset, this);
     if (dlg.exec() == QDialog::Accepted) {
         int chosenPreset = dlg.selectedPresetIndex();
         if (chosenPreset >= 0 && chosenPreset != m_currentPreset) {
@@ -1894,6 +1852,7 @@ void MainWindow::openPresetSelectorDialog()
 
 
 
+
 void MainWindow::setupShortcuts()
 {
     QSettings settings(settingsFilePath(), QSettings::IniFormat);
@@ -1901,29 +1860,82 @@ void MainWindow::setupShortcuts()
     m_globalPowerSoak = settings.value("global/powerSoak", false).toBool();
     m_globalPowerEq   = settings.value("global/powerEq", false).toBool();
 
-    m_shortcuts["boost"]      = settings.value("shortcuts/boost", "Space").toString();
-    m_shortcuts["mute"]       = settings.value("shortcuts/mute", "M").toString();
-    m_shortcuts["nextPreset"] = settings.value("shortcuts/nextPreset", "Right").toString();
-    m_shortcuts["prevPreset"] = settings.value("shortcuts/prevPreset", "Left").toString();
-    m_shortcuts["tap"]        = settings.value("shortcuts/tap", "T").toString();
-    m_shortcuts["presetList"] = settings.value("shortcuts/presetList", "L").toString();
+    m_shortcuts["nextPreset"]  = settings.value("shortcuts/nextPreset", "Num++").toString();
+    m_shortcuts["prevPreset"]  = settings.value("shortcuts/prevPreset", "Num+-").toString();
+    m_shortcuts["presetList"]  = settings.value("shortcuts/presetList", "L").toString();
+    m_shortcuts["tap"]         = settings.value("shortcuts/tap", "T").toString();
+    m_shortcuts["chClean"]     = settings.value("shortcuts/chClean", "1").toString();
+    m_shortcuts["chCrunch"]    = settings.value("shortcuts/chCrunch", "2").toString();
+    m_shortcuts["chLead"]      = settings.value("shortcuts/chLead", "3").toString();
+    m_shortcuts["chUltra"]     = settings.value("shortcuts/chUltra", "4").toString();
+    m_shortcuts["gainUp"]      = settings.value("shortcuts/gainUp", "Right").toString();
+    m_shortcuts["gainDown"]    = settings.value("shortcuts/gainDown", "Left").toString();
+    m_shortcuts["volUp"]       = settings.value("shortcuts/volUp", "Up").toString();
+    m_shortcuts["volDown"]     = settings.value("shortcuts/volDown", "Down").toString();
+    m_shortcuts["boost"]       = settings.value("shortcuts/boost", "Space").toString();
+    m_shortcuts["mute"]        = settings.value("shortcuts/mute", "M").toString();
+    m_shortcuts["reverb"]      = settings.value("shortcuts/reverb", "R").toString();
+    m_shortcuts["delay"]       = settings.value("shortcuts/delay", "D").toString();
+    m_shortcuts["modulation"]  = settings.value("shortcuts/modulation", "O").toString();
+    m_shortcuts["noiseGate"]   = settings.value("shortcuts/noiseGate", "G").toString();
+    m_shortcuts["fxLoop"]      = settings.value("shortcuts/fxLoop", "F").toString();
+    m_shortcuts["soakNext"]    = settings.value("shortcuts/soakNext", "P").toString();
+    m_shortcuts["savePreset"]  = settings.value("shortcuts/savePreset", "Ctrl+S").toString();
+    m_shortcuts["compare"]     = settings.value("shortcuts/compare", "C").toString();
+    m_shortcuts["restoreOrig"] = settings.value("shortcuts/restoreOrig", "Ctrl+Z").toString();
+    m_shortcuts["libEditor"]   = settings.value("shortcuts/libEditor", "E").toString();
 
-    auto createBind = [this](const QString &key, auto callback) {
+    auto createBind = [this](const QString &key, auto callback, bool autoRepeat = false) {
         auto *sc = new QShortcut(this);
         sc->setContext(Qt::WindowShortcut);
+        sc->setAutoRepeat(autoRepeat);
         connect(sc, &QShortcut::activated, this, callback);
         m_shortcutObjects[key] = sc;
     };
 
-    createBind("boost",      [this]() { if (!ui->presetDisplay->hasFocus()) ui->btnBoost->toggle(); });
-    createBind("mute",       [this]() { if (!ui->presetDisplay->hasFocus()) ui->btnMute->toggle(); });
-    createBind("nextPreset", [this]() { if (!ui->presetDisplay->hasFocus()) ui->plusButton->click(); });
-    createBind("prevPreset", [this]() { if (!ui->presetDisplay->hasFocus()) ui->minusButton->click(); });
-    createBind("tap",        [this]() { if (!ui->presetDisplay->hasFocus()) ui->btnTap->click(); });
-    createBind("presetList", [this]() { if (!ui->presetDisplay->hasFocus()) ui->btnPresetList->click(); });
+    // Navigation & Presets
+    createBind("nextPreset",  [this]() { if (!ui->presetDisplay->hasFocus()) ui->plusButton->click(); });
+    createBind("prevPreset",  [this]() { if (!ui->presetDisplay->hasFocus()) ui->minusButton->click(); });
+    createBind("presetList",  [this]() { if (!ui->presetDisplay->hasFocus()) ui->btnPresetList->click(); });
+    createBind("tap",         [this]() { if (!ui->presetDisplay->hasFocus()) ui->btnTap->click(); });
+
+    // Canaux (Clean, Crunch, Lead, Ultra)
+    createBind("chClean",     [this]() { if (!ui->presetDisplay->hasFocus()) ui->channelSelector->setValue(0); });
+    createBind("chCrunch",    [this]() { if (!ui->presetDisplay->hasFocus()) ui->channelSelector->setValue(1); });
+    createBind("chLead",      [this]() { if (!ui->presetDisplay->hasFocus()) ui->channelSelector->setValue(2); });
+    createBind("chUltra",     [this]() { if (!ui->presetDisplay->hasFocus()) ui->channelSelector->setValue(3); });
+
+    // Gain (Flèches Gauche/Droite) & Volume (Flèches Bas/Haut) avec répétition fluide (pas de 4)
+    createBind("gainUp",      [this]() { if (!ui->presetDisplay->hasFocus()) ui->knobGain->setValue(ui->knobGain->value() + 4); }, true);
+    createBind("gainDown",    [this]() { if (!ui->presetDisplay->hasFocus()) ui->knobGain->setValue(ui->knobGain->value() - 4); }, true);
+    createBind("volUp",       [this]() { if (!ui->presetDisplay->hasFocus()) ui->knobVolume->setValue(ui->knobVolume->value() + 4); }, true);
+    createBind("volDown",     [this]() { if (!ui->presetDisplay->hasFocus()) ui->knobVolume->setValue(ui->knobVolume->value() - 4); }, true);
+
+    // Commutations & Effets
+    createBind("boost",       [this]() { if (!ui->presetDisplay->hasFocus()) ui->btnBoost->toggle(); });
+    createBind("mute",        [this]() { if (!ui->presetDisplay->hasFocus()) ui->btnMute->toggle(); });
+    createBind("reverb",      [this]() { if (!ui->presetDisplay->hasFocus()) ui->btnReverbSwitch->toggle(); });
+    createBind("delay",       [this]() { if (!ui->presetDisplay->hasFocus()) { if (auto *b = ui->remotePanel->findChild<QToolButton*>("btnDelaySwitch")) b->toggle(); } });
+    createBind("modulation",  [this]() { if (!ui->presetDisplay->hasFocus()) { if (auto *b = ui->remotePanel->findChild<QToolButton*>("btnModSwitch")) b->toggle(); } });
+    createBind("noiseGate",   [this]() { if (!ui->presetDisplay->hasFocus()) ui->btnNoiseGate->toggle(); });
+    createBind("fxLoop",      [this]() { if (!ui->presetDisplay->hasFocus()) ui->btnFxLoop->toggle(); });
+
+    // Power Soak (Cycle No Sp -> 1W -> 5W -> 20W -> 40W)
+    createBind("soakNext",    [this]() {
+        if (ui->presetDisplay->hasFocus()) return;
+        int nextId = (m_powerSoakGroup->checkedId() + 1) % 5;
+        if (auto *btn = m_powerSoakGroup->button(nextId)) btn->click();
+    });
+
+    // Actions Preset & Bibliothèque
+    createBind("savePreset",  [this]() { if (!ui->presetDisplay->hasFocus()) ui->btnSave->click(); });
+    createBind("compare",     [this]() { if (!ui->presetDisplay->hasFocus() && ui->btnCompare->isEnabled()) ui->btnCompare->click(); });
+    createBind("restoreOrig", [this]() { if (!ui->presetDisplay->hasFocus()) ui->btnRestoreOrig->click(); });
+    createBind("libEditor",   [this]() { if (!ui->presetDisplay->hasFocus()) ui->btnLibEditor->click(); });
 
     applyShortcuts();
 }
+
 
 
 
@@ -1937,14 +1949,27 @@ void MainWindow::applyShortcuts()
 
         const QStringList parts = raw.split(',', Qt::SkipEmptyParts);
         for (const QString &part : parts) {
-            QKeySequence seq = QKeySequence::fromString(part.trimmed(), QKeySequence::PortableText);
+            QString trimmed = part.trimmed();
+            QKeySequence seq = QKeySequence::fromString(trimmed, QKeySequence::PortableText);
             if (!seq.isEmpty()) {
                 keyList.append(seq);
+            }
+
+            // Si la touche vient du pavé numérique ("Num+..."), ajoute aussi la variante sans "Num+"
+            // pour contourner le bug de détection de Qt 6 sous X11/Wayland
+            if (trimmed.contains("Num+", Qt::CaseInsensitive)) {
+                QString noNum = trimmed;
+                noNum.remove("Num+", Qt::CaseInsensitive);
+                QKeySequence seqNoNum = QKeySequence::fromString(noNum.trimmed(), QKeySequence::PortableText);
+                if (!seqNoNum.isEmpty() && !keyList.contains(seqNoNum)) {
+                    keyList.append(seqNoNum);
+                }
             }
         }
         it.value()->setKeys(keyList);
     }
 }
+
 
 
 
@@ -2009,6 +2034,8 @@ void MainWindow::sendSystemConfig()
 
 
 
+
+
 void MainWindow::startFullBackup(bool askFilePath)
 {
     if (!seq) {
@@ -2018,81 +2045,42 @@ void MainWindow::startFullBackup(bool askFilePath)
 
     m_isBackingUp = true;
     m_backupReceivedCount = 0;
+    m_backupAskFilePath = askFilePath;
+    m_sysexRxBuffer.clear();
     ui->btnBackup->setEnabled(false);
-    ui->midiLog->appendHtml("<font color='#ffb52c'>⏳ Fetching all 128 presets from amplifier...</font>");
+    ui->midiLog->appendHtml("<font color='#ffb52c'>⏳ Requesting full 128-preset dump from amplifier (4108 bytes)...</font>");
 
-    // Envoie une requête toutes les 35 ms (durée totale : ~4,5 secondes)
-    for (int i = 0; i < 128; ++i) {
-        QTimer::singleShot(i * 35, this, [this, i, askFilePath]() {
-            if (!seq) return;
+    // Trame officielle H&K GM40 "All Presets Request" (commande 0x01, checksum 0x0C)
+    unsigned char reqAllPresets[12] = {
+        0xF0, 0x00, 0x20, 0x44,
+        0x00, 0x10, 0x00, 0x09, 0x00, 0x01,
+        0x0C,
+        0xF7
+    };
 
-            // Trame officielle de 15 octets (commande 0x00 + 3 octets : 0x00, index, 0x00)
-            unsigned char sysex[15] = {
-                0xF0, 0x00, 0x20, 0x44,
-                0x00, 0x10, 0x00, 0x09, 0x00, 0x00,
-                0x00,
-                static_cast<unsigned char>(i & 0x7F),
-                0x00,
-                0x00,
-                0xF7
-            };
+    snd_seq_event_t ev;
+    snd_seq_ev_clear(&ev);
+    snd_seq_ev_set_source(&ev, localPort);
+    snd_seq_ev_set_subs(&ev);
+    snd_seq_ev_set_direct(&ev);
+    snd_seq_ev_set_sysex(&ev, sizeof(reqAllPresets), reqAllPresets);
+    snd_seq_event_output(seq, &ev);
+    snd_seq_drain_output(seq);
 
-            // Checksum XOR sur les octets 4 à 12 ^ 0x14
-            unsigned char xorSum = 0x14;
-            for (int b = 4; b <= 12; ++b) {
-                xorSum ^= sysex[b];
-            }
-            sysex[13] = xorSum & 0x7F;
-
-            snd_seq_event_t ev;
-            snd_seq_ev_clear(&ev);
-            snd_seq_ev_set_source(&ev, localPort);
-            snd_seq_ev_set_subs(&ev);
-            snd_seq_ev_set_direct(&ev);
-            snd_seq_ev_set_sysex(&ev, sizeof(sysex), sysex);
-            snd_seq_event_output(seq, &ev);
-            snd_seq_drain_output(seq);
-
-            // Fin de la séquence après le 128e preset
-            if (i == 127) {
-                QTimer::singleShot(300, this, [this, askFilePath]() {
-                    m_isBackingUp = false;
-                    ui->btnBackup->setEnabled(true);
-
-                    // Sécurité : si l'ampli n'a pas répondu, on annule l'enregistrement
-                    if (m_backupReceivedCount == 0) {
-                        ui->midiLog->appendHtml("<font color='#ff4d4d'>❌ Backup failed: no response from amplifier (check power and cables).</font>");
-                        if (askFilePath) {
-                            QMessageBox::warning(this, "Backup Failed",
-                                                 "The amplifier did not respond.\n"
-                                                 "Please ensure it is powered on and both MIDI IN and OUT cables are connected.");
-                        }
-                        return;
-                    }
-
-                    m_originalPresets = m_workingPresets;
-                    applyPresetToUi(m_workingPresets[m_currentPreset], false);
-                    ui->midiLog->appendHtml(QString("<font color='#45e28a'>✅ Backup complete: %1/128 presets retrieved from amplifier !</font>")
-                                                .arg(m_backupReceivedCount));
-
-                    if (askFilePath) {
-                        // Backup manuel : ouvre la boîte de dialogue dans le répertoire par défaut
-                        QString file = QFileDialog::getSaveFileName(this, "Save Amplifier Backup",
-                                                                    defaultLibraryDir() + "/backup_gm40.gm40",
-                                                                    "GM40 Files (*.gm40)");
-                        if (!file.isEmpty()) {
-                            if (!file.endsWith(".gm40", Qt::CaseInsensitive)) file += ".gm40";
-                            saveGm40File(file);
-                        }
-                    } else {
-                        // Backup automatique initial : sauvegarde dans ~/.config/HughesKettner/
-                        saveGm40File(defaultLibraryDir() + "/backup_gm40.gm40");
-                    }
-                });
-            }
-        });
-    }
+    // Timeout de sécurité si l'amplificateur ne répond pas dans les 4 secondes
+    QTimer::singleShot(4000, this, [this]() {
+        if (!m_isBackingUp) return;
+        m_isBackingUp = false;
+        ui->btnBackup->setEnabled(true);
+        ui->midiLog->appendHtml("<font color='#ff4d4d'>❌ Backup failed: timeout waiting for 4108-byte dump from amplifier.</font>");
+        if (m_backupAskFilePath) {
+            QMessageBox::warning(this, "Backup Failed",
+                                 "The amplifier did not respond.\n"
+                                 "Please ensure it is powered on and both MIDI IN and OUT cables are connected.");
+        }
+    });
 }
+
 
 
 
@@ -2103,7 +2091,8 @@ void MainWindow::sendPresetToAmp(int slotIndex, const PresetData &p)
 {
     if (!seq) return;
 
-    int targetSlot = std::clamp(slotIndex, 0, 127);
+    bool isEditBuffer = (slotIndex < 0);
+    int targetSlot = isEditBuffer ? m_currentPreset : std::clamp(slotIndex, 0, 127);
 
     // Récupère la référence disque du slot pour préserver ses valeurs si un mode Global est actif
     const PresetData &refPreset = (targetSlot < m_originalPresets.size()) ? m_originalPresets[targetSlot] : p;
@@ -2111,7 +2100,6 @@ void MainWindow::sendPresetToAmp(int slotIndex, const PresetData &p)
     int finalPresence  = m_globalPowerEq   ? refPreset.presence  : p.presence;
     int finalPowerSoak = m_globalPowerSoak ? refPreset.powerSoak : p.powerSoak;
 
-    // 1. Préparation de la trame officielle de 47 octets via QByteArray (sans crochets numériques)
     QByteArray sysex;
     sysex.reserve(47);
 
@@ -2123,14 +2111,20 @@ void MainWindow::sendPresetToAmp(int slotIndex, const PresetData &p)
     sysex.append(char(0x00));
     sysex.append(char(0x10));
     sysex.append(char(0x00));
-    sysex.append(char(0x09)); // ID officiel GM40 en émission
+    sysex.append(char(0x09));
     sysex.append(char(0x00));
     sysex.append(char(0x40));
 
-    // Adresse mémoire du preset cible (octets 10=0x00, 11=0x00, 12=targetSlot)
-    sysex.append(char(0x00));
-    sysex.append(char(0x00));
-    sysex.append(static_cast<char>(targetSlot));
+    // Adresse : Edit Buffer (7F 7F 00) si slotIndex < 0, sinon slot flash (00 00 targetSlot)
+    if (isEditBuffer) {
+        sysex.append(char(0x7F));
+        sysex.append(char(0x7F));
+        sysex.append(char(0x00));
+    } else {
+        sysex.append(char(0x00));
+        sysex.append(char(0x00));
+        sysex.append(static_cast<char>(targetSlot));
+    }
 
     // Helper pour ajouter une valeur 0..255 sur 2 octets 7-bit (MSB, LSB)
     auto append14Bit = [&](int val) {
@@ -2227,47 +2221,33 @@ void MainWindow::startFullRestore()
         QMessageBox::warning(this, "MIDI", "Please connect to the amplifier first.");
         return;
     }
-
     QString sourceName = m_currentLibraryPath.startsWith(":/")
                              ? "Factory Bank"
                              : QFileInfo(m_currentLibraryPath).fileName();
-
     auto reply = QMessageBox::question(this, "Restore all 128 presets",
-                                       QString("Disk source: %1\n\n"
-                                               "Warning: this action will overwrite all 128 internal presets of your amplifier with the original file data.\n\n"
+                                       QString("Warning: this action will overwrite all 128 internal presets of your amplifier with the \"%1\" data.\n\n"
                                                "Do you want to continue?").arg(sourceName),
                                        QMessageBox::Yes | QMessageBox::No);
     if (reply != QMessageBox::Yes) return;
-
+    m_isRestoring = true;
+    m_restoreIndex = 0;
     ui->btnRestore->setEnabled(false);
     ui->btnBackup->setEnabled(false);
-    ui->midiLog->appendHtml(QString("<font color='#ffb52c'>⏳ Restoring '%1' to amplifier (~6 seconds)...</font>")
+    ui->midiLog->appendHtml(QString("<font color='#ffb52c'>⏳ Restoring '%1' to amplifier (ACK-synchronized)...</font>")
                                 .arg(sourceName));
-
-    // Envoie strictement la copie originale du disque (m_originalPresets)
-    for (int i = 0; i < 128; ++i) {
-        QTimer::singleShot(i * 45, this, [this, i]() {
-            if (!seq) return;
-            sendPresetToAmp(i, m_originalPresets[i]);
-
-            if (i == 127) {
-                QTimer::singleShot(250, this, [this]() {
-                    // Réaligne également la mémoire de travail et l'écran sur le fichier restauré
-                    m_workingPresets = m_originalPresets;
-                    m_isComparingOriginal = false;
-                    applyPresetToUi(m_workingPresets[m_currentPreset], false);
-                    updatePresetDisplay();
-                    ui->lblCompStatus->setText("Original ●   Modified ○");
-                    ui->btnCompare->setEnabled(false);
-                    ui->btnRestore->setEnabled(true);
-                    ui->btnBackup->setEnabled(true);
-                    sendMidiProgramChange(m_currentPreset);
-                    ui->midiLog->appendHtml("<font color='#45e28a'>✅ Restore complete: all 128 presets written to amplifier !</font>");
-                });
-            }
-        });
-    }
+    // Timeout de sécurité (400 ms) : renvoie le preset courant si l'ACK n'arrive pas
+    disconnect(&m_restoreTimeoutTimer, nullptr, nullptr, nullptr);
+    connect(&m_restoreTimeoutTimer, &QTimer::timeout, this, [this]() {
+        if (!m_isRestoring || !seq) {
+            m_restoreTimeoutTimer.stop();
+            return;
+        }
+        sendPresetToAmp(m_restoreIndex, m_originalPresets[m_restoreIndex]);
+    });
+    sendPresetToAmp(0, m_originalPresets[0]);
+    m_restoreTimeoutTimer.start(400);
 }
+
 
 
 

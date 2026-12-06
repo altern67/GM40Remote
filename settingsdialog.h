@@ -15,6 +15,7 @@ public:
     explicit SettingsDialog(int currentChannel,
                             bool globalSoak,
                             bool globalEq,
+                            int channelCompPct,
                             const QString &defaultDir,
                             QWidget *parent = nullptr);
     ~SettingsDialog();
@@ -22,6 +23,7 @@ public:
     int selectedChannel() const;
     bool isGlobalSoak() const;
     bool isGlobalPowerEq() const;
+    int channelCompensationPct() const;
     QString defaultDirectory() const;
 
 private:

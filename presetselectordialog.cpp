@@ -2,28 +2,41 @@
 #include "ui_presetselectordialog.h"
 #include <QListWidgetItem>
 
-PresetSelectorDialog::PresetSelectorDialog(const QStringList &presetNames, int currentPreset, QWidget *parent)
+PresetSelectorDialog::PresetSelectorDialog(const QVector<PresetData> &presets, int currentPreset, QWidget *parent)
     : QDialog(parent)
     , ui(new Ui::PresetSelectorDialog)
 {
     ui->setupUi(this);
 
     const QString slotsStr = "ABCD";
-    for (int i = 0; i < presetNames.size(); ++i) {
+    const QStringList channels = {"Clean", "Crunch", "Lead", "Ultra"};
+
+    for (int i = 0; i < presets.size(); ++i) {
+        const PresetData &p = presets.at(i);
         int bank = (i / 4) + 1;
         int slotIdx = i % 4;
-        QString label = QString("%1  [%2-%3]  —  %4")
-                            .arg(i + 1, 3, 10, QChar('0'))
-                            .arg(bank)
-                            .arg(slotsStr.at(slotIdx))
-                            .arg(presetNames.at(i));
+        int chIdx = std::clamp(static_cast<int>(std::round(p.channelType / 42.0)), 0, 3);
+
+        bool isEmpty = p.isEmptyDefault();
+        QString label = isEmpty
+                            ? QString("%1  [%2-%3]  —  %4")
+                                  .arg(i + 1, 3, 10, QChar('0'))
+                                  .arg(bank)
+                                  .arg(slotsStr.at(slotIdx))
+                                  .arg(p.name)
+                            : QString("%1  [%2-%3]  —  %4   (%5)")
+                                  .arg(i + 1, 3, 10, QChar('0'))
+                                  .arg(bank)
+                                  .arg(slotsStr.at(slotIdx))
+                                  .arg(p.name)
+                                  .arg(channels.at(chIdx));
 
         auto *item = new QListWidgetItem(label, ui->presetListWidget);
-        item->setData(Qt::UserRole, i); // Sauvegarde l'index exact (0..127)
+        item->setData(Qt::UserRole, i);
 
-        // Style gris et italique pour les emplacements vides
-        if (presetNames.at(i).compare("Empty Preset", Qt::CaseInsensitive) == 0) {
-            item->setForeground(QColor("#888888"));
+        // Double vérification : nom "Empty Preset" ET valeurs par défaut intactes
+        if (isEmpty) {
+            item->setForeground(QBrush(QColor("#7f8c8d")));
             QFont f = item->font();
             f.setItalic(true);
             item->setFont(f);

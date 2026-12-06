@@ -298,13 +298,19 @@ void LibraryEditorDialog::refreshList(QListWidget *listWidget, PresetList &prese
     listWidget->clear();
     for (int i = 0; i < presets.size(); ++i) {
         presets[i].number = i + 1;
+        bool isEmpty = presets[i].isEmptyDefault();
         int chIdx = std::clamp((int)std::round(presets[i].channelType / 42.0), 0, 3);
-        QString label = QString("%1  [%2-%3]  —  %4   (%5)")
-                            .arg(i + 1, 3, 10, QChar('0')).arg((i / 4) + 1).arg(slotsStr.at(i % 4))
-                            .arg(presets[i].name).arg(channels.at(chIdx));
+        QString label = isEmpty
+                            ? QString("%1  [%2-%3]  —  %4")
+                                  .arg(i + 1, 3, 10, QChar('0')).arg((i / 4) + 1).arg(slotsStr.at(i % 4))
+                                  .arg(presets[i].name)
+                            : QString("%1  [%2-%3]  —  %4   (%5)")
+                                  .arg(i + 1, 3, 10, QChar('0')).arg((i / 4) + 1).arg(slotsStr.at(i % 4))
+                                  .arg(presets[i].name).arg(channels.at(chIdx));
+
         QListWidgetItem *item = new QListWidgetItem(label, listWidget);
-        if (presets[i].name.compare("Empty Preset", Qt::CaseInsensitive) == 0) {
-            item->setForeground(QColor("#888888"));
+        if (isEmpty) {
+            item->setForeground(QBrush(QColor("#7f8c8d")));
             QFont f = item->font(); f.setItalic(true); item->setFont(f);
         }
     }
@@ -341,16 +347,6 @@ void LibraryEditorDialog::onCreateNewLibrary()
         for (int i = 0; i < 128; ++i) {
             PresetData def;
             def.number = i + 1;
-            def.name = "Empty Preset";
-            def.gain = 80;
-            def.volume = 128;
-            def.bass = 128;
-            def.mid = 128;
-            def.treble = 128;
-            def.resonance = 128;
-            def.presence = 128;
-            def.channelType = 0;
-            def.powerSoak = 32;
             newPresets[i] = def;
         }
     } else if (clicked == btnExisting) {
@@ -531,9 +527,7 @@ void LibraryEditorDialog::onCopyInternal()
     PresetList &presets = activePresets();
     int src = list->currentRow();
     if (src < 0 || src >= presets.size()) return;
-    QStringList names;
-    for (const PresetData &p : presets) names.append(p.name);
-    PresetSelectorDialog dlg(names, src, this);
+    PresetSelectorDialog dlg(presets, src, this);
     dlg.setWindowTitle(QString("Copy '%1' to which slot?").arg(presets[src].name));
     if (dlg.exec() == QDialog::Accepted) {
         int dst = dlg.selectedPresetIndex();
@@ -552,9 +546,7 @@ void LibraryEditorDialog::onSwapInternal()
     PresetList &presets = activePresets();
     int src = list->currentRow();
     if (src < 0 || src >= presets.size()) return;
-    QStringList names;
-    for (const PresetData &p : presets) names.append(p.name);
-    PresetSelectorDialog dlg(names, src, this);
+    PresetSelectorDialog dlg(presets, src, this);
     dlg.setWindowTitle(QString("Swap '%1' with which slot?").arg(presets[src].name));
     if (dlg.exec() == QDialog::Accepted) {
         int dst = dlg.selectedPresetIndex();
@@ -618,9 +610,7 @@ void LibraryEditorDialog::onInitPreset()
         int r = list->row(it);
         if (r >= 0 && r < presets.size()) {
             PresetData def;
-            def.number = r + 1; def.name = "Empty Preset";
-            def.gain = 80; def.volume = 128; def.bass = 128; def.mid = 128; def.treble = 128;
-            def.resonance = 128; def.presence = 128; def.channelType = 0; def.powerSoak = 32;
+            def.number = r + 1;
             presets[r] = def;
         }
     }

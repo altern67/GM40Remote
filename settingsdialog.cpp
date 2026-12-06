@@ -8,6 +8,7 @@
 SettingsDialog::SettingsDialog(int currentChannel,
                                bool globalSoak,
                                bool globalEq,
+                               int channelCompPct,
                                const QString &defaultDir,
                                QWidget *parent)
     : QDialog(parent)
@@ -26,6 +27,7 @@ SettingsDialog::SettingsDialog(int currentChannel,
     ui->channelCombo->setCurrentIndex(comboIdx);
     ui->chkGlobalSoak->setChecked(globalSoak);
     ui->chkGlobalPowerEq->setChecked(globalEq);
+    ui->spinChannelComp->setValue(channelCompPct);
 
     QString hkDefaultDir = appDefaultFallbackDir();
     QString initialDir = defaultDir.isEmpty() ? hkDefaultDir : defaultDir;
@@ -66,6 +68,11 @@ bool SettingsDialog::isGlobalSoak() const
 bool SettingsDialog::isGlobalPowerEq() const
 {
     return ui->chkGlobalPowerEq->isChecked();
+}
+
+int SettingsDialog::channelCompensationPct() const
+{
+    return ui->spinChannelComp->value();
 }
 
 QString SettingsDialog::defaultDirectory() const

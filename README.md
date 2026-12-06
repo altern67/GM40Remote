@@ -16,15 +16,16 @@ A native Linux desktop control interface and preset library manager for the **Hu
 * **Global Settings & Custom Shortcuts**: Configurable MIDI channel (1–16 or OMNI), Global Power Soak / Global Power Amp EQ toggles, and customizable multi-key shortcuts.
 * **Single Preset Import/Export (`.gmp`)**: Export or import individual presets with overwrite confirmation.
 * **Synchronized Disk & Amp Workflow**: Unified Save / Save As actions that keep your local `.gm40` library and amplifier flash memory in sync.
+* **24 Keyboard shortcuts**
 
 ## Download (AppImage)
 
 No compilation required! You can download the standalone Linux x86_64 AppImage directly from the https://github.com/altern67/GM40Remote/releases
 
 ```bash
-wget https://github.com/altern67/GM40Remote/releases/download/v0.7.1/GM40Remote-0.8-x86_64.AppImage
-chmod +x GM40Remote-0.8-x86_64.AppImage
-./GM40Remote-0.8-x86_64.AppImage
+wget https://github.com/altern67/GM40Remote/releases/download/v0.9/GM40Remote-0.9-x86_64.AppImage
+chmod +x GM40Remote-0.9-x86_64.AppImage
+./GM40Remote-0.9-x86_64.AppImage
 ```
 
 ## Build from source

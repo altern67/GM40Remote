@@ -168,24 +168,46 @@ struct PresetData {
     int number = 1;
     QString name = "Empty preset";
     int modIntensity = 0;
-    int powerSoak = 124;
+    int powerSoak = 0;
     int delayTime = 0;
     int channelType = 0;
     int noiseGate = 0;
     int channelBoost = 0;
-    int bass = 127;
-    int mid = 127;
-    int treble = 127;
+    int bass = 128;
+    int mid = 128;
+    int treble = 128;
     int modType = 0;
-    int resonance = 127;
-    int presence = 127;
+    int resonance = 128;
+    int presence = 128;
     int delayFeedback = 0;
-    int volume = 127;
+    int volume = 128;
     int delayLevel = 0;
-    int gain = 127;
+    int gain = 128;
     int reverb = 0;
     int fxLoop = 0;
+    bool isEmptyDefault() const {
+        return name.compare("Empty preset", Qt::CaseInsensitive) == 0
+               && modIntensity == 0
+               && powerSoak == 0
+               && delayTime == 0
+               && channelType == 0
+               && noiseGate == 0
+               && channelBoost == 0
+               && bass == 128
+               && mid == 128
+               && treble == 128
+               && modType == 0
+               && resonance == 128
+               && presence == 128
+               && delayFeedback == 0
+               && volume == 128
+               && delayLevel == 0
+               && gain == 128
+               && reverb == 0
+               && fxLoop == 0;
+    }
 };
+
 
 
 
@@ -232,6 +254,15 @@ private:
     void markPresetAsModified();
     bool m_isApplyingPreset = false;
     void switchToPreset(int targetPreset);
+
+    //réassemblage des trames SysEx Longues
+    QByteArray m_sysexRxBuffer;
+    bool m_backupAskFilePath = false;
+
+    //envoie librairie complète
+    bool m_isRestoring = false;
+    int m_restoreIndex = 0;
+    QTimer m_restoreTimeoutTimer;
 
     //backup
     bool m_isBackingUp = false;
@@ -289,6 +320,14 @@ private:
     void sendPresetToAmp(int slotIndex, const PresetData &p);
     void sendCurrentPresetToAmp();
     void startFullRestore();
+
+    // Compensation Gain/Volume en % (0..50%) lors du passage Clean/Crunch <-> Lead/Ultra
+    int m_channelCompPct = 50;
+    int m_lastChannelIndex = 0;
+
+    // délai de compensation de l'écho MIDI de l'ampli
+    int m_lastTxParamId = -1;
+    QElapsedTimer m_lastTxTimer;
 
 
     // Conversion exacte Delay Time (128 niveaux MIDI de 51 ms à 1360 ms)

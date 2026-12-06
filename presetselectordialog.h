@@ -3,6 +3,7 @@
 
 #include <QDialog>
 #include <QStringList>
+#include "mainwindow.h"
 
 namespace Ui { class PresetSelectorDialog; }
 
@@ -10,7 +11,8 @@ class PresetSelectorDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit PresetSelectorDialog(const QStringList &presetNames, int currentPreset, QWidget *parent = nullptr);
+    explicit PresetSelectorDialog(const QVector<PresetData> &presets, int currentPreset, QWidget *parent = nullptr);
+
     ~PresetSelectorDialog();
 
     int selectedPresetIndex() const;
