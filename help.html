@@ -18,7 +18,7 @@
 
   <h2>1. MIDI Connection &amp; Status LEDs</h2>
   <ul>
-    <li>Select your physical MIDI interface in <b>MIDI IN</b> and <b>MIDI OUT</b>, then click <b>Connect</b>.</li>
+    <li>Select your physical MIDI interface in <b>MIDI IN</b> and <b>MIDI OUT</b>, then click <b>Connect</b> (or enable <b>Auto-connect on startup</b> in Settings).</li>
     <li><b>Red LED (MIDI Port)</b>: Lit when ALSA MIDI ports are connected.</li>
     <li><b>Green LED (Amp Sync)</b>: Lit as soon as the GrandMeister 40 responds and synchronizes.</li>
   </ul>
@@ -36,16 +36,16 @@
   <ul>
     <li><b>Restore Original</b>: Cancels unsaved edits and reloads the original preset from the active library.</li>
     <li><b>Compare to original</b>: Toggles between your modified sound and the saved original sound (disabled when unmodified).</li>
-    <li><b>Save</b>: Saves the active preset to the current <code>.gm40</code> library and writes it to the amp's flash memory.</li>
+    <li><b>Save</b>: Saves the active preset atomically to the current <code>.gm40</code> library and writes it to the amp's flash memory.</li>
     <li><b>Save to slot / Swap</b>: Copies or swaps the active preset with another slot (1–128).</li>
     <li><b>Export / Import preset</b>: Exports or imports a single preset as a <code>.gmp</code> file.</li>
   </ul>
 
   <h2 id="library-editor">4. Library &amp; Dual Library Editor</h2>
   <ul>
-    <li><b>Backup / Restore full presets</b>: Fast single-block 4108-byte SysEx dump from the amplifier and ACK-verified 128-preset upload to the amplifier.</li>
+    <li><b>Backup / Restore full presets</b>: Fast single-block 4108-byte SysEx dump from the amplifier and ACK-verified 128-preset upload with live progress counter (<code>X/128</code>).</li>
     <li><b>Library A (Active / Left) &amp; Library B (Secondary / Right)</b>: Side-by-side <code>.gm40</code> bank organizer with live color-coded bar inspectors. Click either list to select the active target.</li>
-    <li><b>Transfer &amp; Reorder</b>: Drag-and-drop presets across banks, use <b>Copy A --&gt; B / A &lt;-- B</b> (supports multi-selection), <b>Copy to Slot</b>, <b>Swap with Slot</b>, or <b>Move Up / Down</b>.</li>
+    <li><b>Multi-Select, Drag &amp; Drop &amp; Batch Operations</b>: Drag and drop single or multiple presets within the same bank (reorders slots 1–128) or across banks, batch-move with <b>Move Up / Down</b>, batch-rename (auto-numbered <code>1..N</code>), or use <b>Copy to Slot</b> / <b>Swap with Slot</b>.</li>
     <li><b>Single Preset (.gmp)</b>: Use <b>Export Preset (.gmp)</b> and <b>Import Preset (.gmp)</b> to share individual tones.</li>
     <li><b>Audition &amp; Auto-Audition</b>: Preview any selected preset live on your amplifier.</li>
     <li><b>Create New Library...</b>: Wizard to create a new <code>.gm40</code> file from scratch (128 empty templates), from an existing library, or from the factory bank.</li>
@@ -54,7 +54,7 @@
 
   <h2>5. Settings &amp; Default Shortcuts</h2>
   <ul>
-    <li><b>Settings -&gt; Settings</b>: Configure the MIDI Channel (1–16 or OMNI), Global Power Soak, Global Power Amp EQ, Channel Switch Gain/Volume Compensation (0–80%, default 50%), and the default working folder (<code>~/.config/GM40Remote</code> by default — changing it automatically migrates your files).</li>
+    <li><b>Settings -&gt; Settings</b>: Configure the MIDI Channel (1–16 or OMNI), Auto-connect MIDI on startup, Global Power Soak, Global Power Amp EQ, Channel Switch Gain/Volume Compensation (0–80%, default 50%), and the default working folder (<code>~/.config/GM40Remote</code> by default — changing it automatically migrates your files).</li>
     <li><b>Settings -&gt; Shortcuts</b>: Customize or assign multiple keys (including Numpad keys) to any control below.</li>
   </ul>
   <table>

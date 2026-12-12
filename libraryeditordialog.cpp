@@ -1,37 +1,24 @@
 #include "libraryeditordialog.h"
 #include "ui_libraryeditordialog.h"
 #include "presetselectordialog.h"
+#include "gm40storage.h"
 
+#include <QFileDialog>
 #include <QFile>
 #include <QFileInfo>
-#include <QFileDialog>
-#include <QInputDialog>
 #include <QMessageBox>
-#include <QTextStream>
-#include <QDir>
-#include <QDropEvent>
-#include <cmath>
-#include <algorithm>
-#include <QStyle>
+#include <QListWidgetItem>
+#include <QInputDialog>
+#include <QRegularExpression>
 #include <QTextBrowser>
 #include <QDialogButtonBox>
-
-
-typedef QVector<PresetData> PresetList;
-typedef QList<int> IntList;
-typedef QList<QListWidgetItem*> ItemList;
-
-static QString getDefaultDir()
-{
-    QString fallbackDir = appDefaultFallbackDir();
-    QSettings ptr(fallbackDir + "/.location", QSettings::IniFormat);
-    QString dir = ptr.value("defaultDir", fallbackDir).toString();
-    if (dir.isEmpty()) dir = fallbackDir;
-    QDir().mkpath(dir);
-    return dir;
-}
-
-
+#include <QVBoxLayout>
+#include <QDropEvent>
+#include <QKeyEvent>
+#include <QBrush>
+#include <QFont>
+#include <QStyle>
+#include <algorithm>
 
 LibraryEditorDialog::LibraryEditorDialog(const QVector<PresetData> &initialPresets,
                                          const QString &activeLibraryPath,
@@ -42,206 +29,166 @@ LibraryEditorDialog::LibraryEditorDialog(const QVector<PresetData> &initialPrese
     , m_leftPath(activeLibraryPath)
 {
     ui->setupUi(this);
+    m_leftPresets.resize(128);
+    m_rightPresets.resize(128);
+
+    // Configuration du Glisser-Déposer (Drag & Drop)
+    ui->listLeft->setAcceptDrops(true);
+    ui->listLeft->setDropIndicatorShown(true);
+    ui->listLeft->setDragDropMode(QAbstractItemView::DragDrop);
+    ui->listLeft->setDefaultDropAction(Qt::CopyAction);
+
+    ui->listRight->setAcceptDrops(true);
+    ui->listRight->setDropIndicatorShown(true);
+    ui->listRight->setDragDropMode(QAbstractItemView::DragDrop);
+    ui->listRight->setDefaultDropAction(Qt::CopyAction);
+
+
+    ui->listLeft->installEventFilter(this);
+    ui->listRight->installEventFilter(this);
     ui->listLeft->viewport()->installEventFilter(this);
     ui->listRight->viewport()->installEventFilter(this);
-
-    QString leftDisplay = m_leftPath.isEmpty() ? "Unsaved Library" : QFileInfo(m_leftPath).fileName();
-    ui->lblLeftPath->setText(QString("File: %1").arg(leftDisplay));
-
-    m_rightPresets.resize(128);
-    for (int i = 0; i < 128; ++i) {
-        m_rightPresets[i].number = i + 1;
-        m_rightPresets[i].name = QString("Preset %1").arg(i + 1);
+    if (m_leftPath.isEmpty()) {
+        ui->lblLeftPath->setText("File: Active Buffer");
+    } else {
+        ui->lblLeftPath->setText(QString("File: %1").arg(QFileInfo(m_leftPath).fileName()));
+        ui->lblLeftPath->setToolTip(m_leftPath);
     }
-    loadGm40FromFile(":/factory.gm40", m_rightPresets);
-    m_rightPath = ":/factory.gm40";
 
-    //
-    markModified(true, false);
-    markModified(false, false);
+    QString diskFactory = Gm40Storage::defaultLibraryDir() + "/factory.gm40";
+    if (QFile::exists(diskFactory) && Gm40Storage::loadLibrary(diskFactory, m_rightPresets)) {
+        m_rightPath = diskFactory;
+        ui->lblRightPath->setText("File: factory.gm40");
+        ui->lblRightPath->setToolTip(diskFactory);
+    } else if (Gm40Storage::loadLibrary(":/factory.gm40", m_rightPresets)) {
+        m_rightPath = ":/factory.gm40";
+        ui->lblRightPath->setText("File: Factory Bank");
+    } else {
+        for (int i = 0; i < 128; ++i) {
+            m_rightPresets[i].number = i + 1;
+            m_rightPresets[i].name = QString("Preset %1").arg(i + 1);
+        }
+    }
 
     refreshList(ui->listLeft, m_leftPresets, ui->searchLeft);
     refreshList(ui->listRight, m_rightPresets, ui->searchRight);
-    if (ui->listLeft->count() > 0) ui->listLeft->setCurrentRow(0);
-    if (ui->listRight->count() > 0) ui->listRight->setCurrentRow(0);
+    setActiveSide(Side::Left);
 
-    auto bindFilter = [](QLineEdit *edit, QListWidget *list) {
-        connect(edit, &QLineEdit::textChanged, list, [list](const QString &text) {
-            for (int i = 0; i < list->count(); ++i)
-                list->item(i)->setHidden(!list->item(i)->text().contains(text, Qt::CaseInsensitive));
-        });
-    };
-    bindFilter(ui->searchLeft, ui->listLeft);
-    bindFilter(ui->searchRight, ui->listRight);
-
-    connect(ui->btnOpenLeft,        &QPushButton::clicked, this, [this]() { onOpenFile(true); });
-    connect(ui->btnSaveLeft,        &QPushButton::clicked, this, [this]() { onSaveFile(true); });
-    connect(ui->btnSaveAsLeft,      &QPushButton::clicked, this, [this]() { onSaveAsFile(true); });
-    connect(ui->btnOpenRight,       &QPushButton::clicked, this, [this]() { onOpenFile(false); });
-    connect(ui->btnSaveRight,       &QPushButton::clicked, this, [this]() { onSaveFile(false); });
-    connect(ui->btnSaveAsRight,     &QPushButton::clicked, this, [this]() { onSaveAsFile(false); });
-    connect(ui->btnCopyLeftToRight, &QPushButton::clicked, this, [this]() { onTransferPresets(true); });
-    connect(ui->btnCopyRightToLeft, &QPushButton::clicked, this, [this]() { onTransferPresets(false); });
-
-    connect(ui->btnCopyInternal, &QPushButton::clicked, this, &LibraryEditorDialog::onCopyInternal);
-    connect(ui->btnSwapInternal, &QPushButton::clicked, this, &LibraryEditorDialog::onSwapInternal);
-    connect(ui->btnMoveUp,       &QPushButton::clicked, this, &LibraryEditorDialog::onMoveUp);
-    connect(ui->btnMoveDown,     &QPushButton::clicked, this, &LibraryEditorDialog::onMoveDown);
-    connect(ui->btnRename,       &QPushButton::clicked, this, &LibraryEditorDialog::onRename);
-    connect(ui->btnInitPreset,   &QPushButton::clicked, this, &LibraryEditorDialog::onInitPreset);
-    connect(ui->btnExportPreset, &QPushButton::clicked, this, &LibraryEditorDialog::onExportPreset);
-    connect(ui->btnImportPreset, &QPushButton::clicked, this, &LibraryEditorDialog::onImportPreset);
-
-    connect(ui->listLeft,  &QListWidget::itemDoubleClicked, this, [this]() { setActiveSide(Side::Left); onRename(); });
-    connect(ui->listRight, &QListWidget::itemDoubleClicked, this, [this]() { setActiveSide(Side::Right); onRename(); });
-
-    connect(ui->btnAudition, &QPushButton::clicked, this, [this]() {
-        PresetList &presets = this->activePresets();
-        int row = this->activeListWidget()->currentRow();
-        if (row >= 0 && row < presets.size()) emit auditionPresetRequested(presets[row]);
+    connect(ui->searchLeft, &QLineEdit::textChanged, this, [this]() {
+        refreshList(ui->listLeft, m_leftPresets, ui->searchLeft);
     });
-
-    connect(ui->listLeft, &QListWidget::itemPressed, this, [this]() { setActiveSide(Side::Left); });
+    connect(ui->searchRight, &QLineEdit::textChanged, this, [this]() {
+        refreshList(ui->listRight, m_rightPresets, ui->searchRight);
+    });
     connect(ui->listLeft, &QListWidget::currentRowChanged, this, [this](int row) {
-        setActiveSide(Side::Left);
         if (row >= 0 && row < m_leftPresets.size()) {
+            setActiveSide(Side::Left);
             updateInspector(true, m_leftPresets[row]);
             if (ui->chkAutoAudition->isChecked()) emit auditionPresetRequested(m_leftPresets[row]);
         }
     });
-
-    connect(ui->listRight, &QListWidget::itemPressed, this, [this]() { setActiveSide(Side::Right); });
     connect(ui->listRight, &QListWidget::currentRowChanged, this, [this](int row) {
-        setActiveSide(Side::Right);
         if (row >= 0 && row < m_rightPresets.size()) {
+            setActiveSide(Side::Right);
             updateInspector(false, m_rightPresets[row]);
             if (ui->chkAutoAudition->isChecked()) emit auditionPresetRequested(m_rightPresets[row]);
         }
     });
 
-    connect(ui->btnCreateNewLib, &QPushButton::clicked, this, &LibraryEditorDialog::onCreateNewLibrary);
+    connect(ui->btnOpenLeft,    &QPushButton::clicked, this, [this]() { onOpenFile(true); });
+    connect(ui->btnSaveLeft,    &QPushButton::clicked, this, [this]() { onSaveFile(true); });
+    connect(ui->btnSaveAsLeft,  &QPushButton::clicked, this, [this]() { onSaveAsFile(true); });
+    connect(ui->btnOpenRight,   &QPushButton::clicked, this, [this]() { onOpenFile(false); });
+    connect(ui->btnSaveRight,   &QPushButton::clicked, this, [this]() { onSaveFile(false); });
+    connect(ui->btnSaveAsRight, &QPushButton::clicked, this, [this]() { onSaveAsFile(false); });
 
+    connect(ui->btnCopyLeftToRight, &QPushButton::clicked, this, [this]() { onTransferPresets(true); });
+    connect(ui->btnCopyRightToLeft, &QPushButton::clicked, this, [this]() { onTransferPresets(false); });
+    connect(ui->btnCopyInternal,    &QPushButton::clicked, this, &LibraryEditorDialog::onCopyInternal);
+    connect(ui->btnSwapInternal,    &QPushButton::clicked, this, &LibraryEditorDialog::onSwapInternal);
+    connect(ui->btnMoveUp,          &QPushButton::clicked, this, &LibraryEditorDialog::onMoveUp);
+    connect(ui->btnMoveDown,        &QPushButton::clicked, this, &LibraryEditorDialog::onMoveDown);
+    connect(ui->btnRename,          &QPushButton::clicked, this, &LibraryEditorDialog::onRename);
+    connect(ui->btnInitPreset,      &QPushButton::clicked, this, &LibraryEditorDialog::onInitPreset);
+    connect(ui->btnExportPreset,    &QPushButton::clicked, this, &LibraryEditorDialog::onExportPreset);
+    connect(ui->btnImportPreset,    &QPushButton::clicked, this, &LibraryEditorDialog::onImportPreset);
+    connect(ui->btnAudition, &QPushButton::clicked, this, [this]() {
+        int row = activeListWidget()->currentRow();
+        auto &vec = activePresets();
+        if (row >= 0 && row < vec.size()) emit auditionPresetRequested(vec[row]);
+    });
+
+    connect(ui->btnCreateNewLib, &QPushButton::clicked, this, &LibraryEditorDialog::onCreateNewLibrary);
     connect(ui->btnHelpLib, &QPushButton::clicked, this, [this]() {
         QDialog dlg(this);
         dlg.setWindowTitle("User Guide — Dual Library Editor");
-        dlg.resize(780, 640);
-
+        dlg.resize(740, 560);
         auto *layout = new QVBoxLayout(&dlg);
         auto *browser = new QTextBrowser(&dlg);
         browser->setOpenExternalLinks(true);
-
         QFile f(":/help.html");
         if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
             browser->setHtml(QString::fromUtf8(f.readAll()));
-            browser->scrollToAnchor("library-editor");
         }
         layout->addWidget(browser);
-
-        auto *btnBox = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
-        connect(btnBox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-        layout->addWidget(btnBox);
-
+        auto *box = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
+        connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+        layout->addWidget(box);
         dlg.exec();
     });
 
+    connect(ui->listLeft,  &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *) { setActiveSide(Side::Left); onRename(); });
+    connect(ui->listRight, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *) { setActiveSide(Side::Right); onRename(); });
+
+    if (ui->listLeft->count() > 0)  ui->listLeft->setCurrentRow(0);
+    if (ui->listRight->count() > 0) ui->listRight->setCurrentRow(0);
     setActiveSide(Side::Left);
-    if (!m_leftPresets.isEmpty())  updateInspector(true,  m_leftPresets.first());
-    if (!m_rightPresets.isEmpty()) updateInspector(false, m_rightPresets.first());
 }
 
-LibraryEditorDialog::~LibraryEditorDialog() { delete ui; }
-
-
-void LibraryEditorDialog::markModified(bool isLeft, bool dirty)
+LibraryEditorDialog::~LibraryEditorDialog()
 {
-    if (isLeft) {
-        m_leftDirty = dirty;
-        QString name = m_leftPath.isEmpty() ? "Unsaved Library" : QFileInfo(m_leftPath).fileName();
-        ui->lblLeftPath->setText(QString("File: %1%2").arg(dirty ? "*" : "").arg(name));
-    } else {
-        m_rightDirty = dirty;
-        QString name = (m_rightPath == ":/factory.gm40") ? "Factory Bank" : QFileInfo(m_rightPath).fileName();
-        ui->lblRightPath->setText(QString("File: %1%2").arg(dirty ? "*" : "").arg(name));
-    }
+    delete ui;
 }
 
 void LibraryEditorDialog::done(int r)
 {
     if (m_leftDirty || m_rightDirty) {
-        QStringList unsaved;
-        if (m_leftDirty)  unsaved << "• Library A (Left)";
-        if (m_rightDirty) unsaved << "• Library B (Right)";
+        QMessageBox msg(this);
+        msg.setWindowTitle("Unsaved Changes");
+        msg.setIcon(QMessageBox::Warning);
+        msg.setText("You have unsaved changes in the Library Editor.\nWhat would you like to do?");
 
-        QString msg = QString("Des modifications n'ont pas été enregistrées dans :\n%1\n\nVoulez-vous vraiment fermer sans enregistrer ?")
-                          .arg(unsaved.join("\n"));
+        QPushButton *btnSave    = msg.addButton("Save", QMessageBox::AcceptRole);
+        QPushButton *btnDiscard = msg.addButton("Discard Changes", QMessageBox::DestructiveRole);
+        QPushButton *btnCancel  = msg.addButton("Cancel", QMessageBox::RejectRole);
+        msg.setDefaultButton(btnSave);
 
-        if (QMessageBox::warning(this, "Modifications non enregistrées", msg,
-                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
-            return;
+        msg.exec();
+
+        if (msg.clickedButton() == btnCancel || !msg.clickedButton()) {
+            return; // Annule la fermeture et reste dans l'éditeur
+        }
+
+        if (msg.clickedButton() == btnSave) {
+            if (m_leftDirty)  onSaveFile(true);
+            if (m_rightDirty) onSaveFile(false);
+            if (m_leftDirty || m_rightDirty) return; // Si l'utilisateur a annulé le "Save As..."
         }
     }
     QDialog::done(r);
 }
 
 
-void LibraryEditorDialog::updateInspector(bool isLeft, const PresetData &p)
+void LibraryEditorDialog::markModified(bool isLeft, bool dirty)
 {
-    const QStringList channels   = {"Clean", "Crunch", "Lead", "Ultra"};
-    const QStringList modTypes   = {"Chorus", "Flanger", "Phaser", "Tremolo"};
-    const QStringList soakLevels = {"No Speaker", "1W", "5W", "20W", "40W"};
-
-    int chIdx   = std::clamp((int)std::round(p.channelType / 42.0), 0, 3);
-    int soakIdx = std::clamp((int)std::round(p.powerSoak / 31.0), 0, 4);
-    int modType = std::clamp(p.modType / 64, 0, 3);
-    int modRate = (p.modType == 255) ? 63 : (p.modType % 64);
-    int delayMs = (int)std::round(51.0 + (p.delayTime * 5.13333));
-
-    auto setBar = [](QProgressBar *b, QLabel *l, int v, const QString &txt = QString()) {
-        int c = std::clamp(v, b->minimum(), b->maximum());
-        b->setValue(c);
-        l->setText(txt.isEmpty() ? QString::number(c) : txt);
-    };
-
-    QString header = QString("#%1 — %2").arg(p.number, 3, 10, QChar('0')).arg(p.name);
-    QString badges = QString("Channel: %1   •   Soak: %2\nBoost: %3   •   Gate: %4   •   Loop: %5")
-                         .arg(channels.at(chIdx), soakLevels.at(soakIdx),
-                              p.channelBoost ? "ON" : "OFF", p.noiseGate ? "ON" : "OFF", p.fxLoop ? "ON" : "OFF");
-    QString modStr = QString("MODULATION — %1").arg(modTypes.at(modType).toUpper());
-
     if (isLeft) {
-        ui->lblLeftHeader->setText(header);
-        ui->lblLeftBadges->setText(badges);
-        ui->lblLeftModType->setText(modStr);
-        setBar(ui->barLeftGain, ui->valLeftGain, p.gain);
-        setBar(ui->barLeftVolume, ui->valLeftVolume, p.volume);
-        setBar(ui->barLeftBass, ui->valLeftBass, p.bass);
-        setBar(ui->barLeftMid, ui->valLeftMid, p.mid);
-        setBar(ui->barLeftTreble, ui->valLeftTreble, p.treble);
-        setBar(ui->barLeftResonance, ui->valLeftResonance, p.resonance);
-        setBar(ui->barLeftPresence, ui->valLeftPresence, p.presence);
-        setBar(ui->barLeftReverb, ui->valLeftReverb, p.reverb);
-        setBar(ui->barLeftDelayLevel, ui->valLeftDelayLevel, p.delayLevel);
-        setBar(ui->barLeftDelayTime, ui->valLeftDelayTime, p.delayTime, QString("%1 ms").arg(delayMs));
-        setBar(ui->barLeftDelayFb, ui->valLeftDelayFb, p.delayFeedback);
-        setBar(ui->barLeftModInt, ui->valLeftModInt, p.modIntensity);
-        setBar(ui->barLeftModRate, ui->valLeftModRate, modRate);
+        m_leftDirty = dirty;
+        QString base = m_leftPath.isEmpty() ? "Active Buffer" : QFileInfo(m_leftPath).fileName();
+        ui->lblLeftPath->setText(QString("File: %1%2").arg(base, dirty ? " *" : ""));
     } else {
-        ui->lblRightHeader->setText(header);
-        ui->lblRightBadges->setText(badges);
-        ui->lblRightModType->setText(modStr);
-        setBar(ui->barRightGain, ui->valRightGain, p.gain);
-        setBar(ui->barRightVolume, ui->valRightVolume, p.volume);
-        setBar(ui->barRightBass, ui->valRightBass, p.bass);
-        setBar(ui->barRightMid, ui->valRightMid, p.mid);
-        setBar(ui->barRightTreble, ui->valRightTreble, p.treble);
-        setBar(ui->barRightResonance, ui->valRightResonance, p.resonance);
-        setBar(ui->barRightPresence, ui->valRightPresence, p.presence);
-        setBar(ui->barRightReverb, ui->valRightReverb, p.reverb);
-        setBar(ui->barRightDelayLevel, ui->valRightDelayLevel, p.delayLevel);
-        setBar(ui->barRightDelayTime, ui->valRightDelayTime, p.delayTime, QString("%1 ms").arg(delayMs));
-        setBar(ui->barRightDelayFb, ui->valRightDelayFb, p.delayFeedback);
-        setBar(ui->barRightModInt, ui->valRightModInt, p.modIntensity);
-        setBar(ui->barRightModRate, ui->valRightModRate, modRate);
+        m_rightDirty = dirty;
+        QString base = m_rightPath.startsWith(":/") ? "Factory Bank" : QFileInfo(m_rightPath).fileName();
+        ui->lblRightPath->setText(QString("File: %1%2").arg(base, dirty ? " *" : ""));
     }
 }
 
@@ -249,363 +196,612 @@ void LibraryEditorDialog::setActiveSide(Side side)
 {
     m_activeSide = side;
     bool isLeft = (side == Side::Left);
-    ui->lblActiveTarget->setText(isLeft ? "Target: Library A (Left)" : "Target: Library B (Right)");
 
-    auto applyActive = [](QWidget *w, bool active) {
+    auto refreshStyle = [](QWidget *w, bool active) {
         w->setProperty("active", active);
         w->style()->unpolish(w);
         w->style()->polish(w);
+        w->update();
     };
 
-    applyActive(ui->leftGroup,      isLeft);
-    applyActive(ui->inspLeftGroup,  isLeft);
-    applyActive(ui->rightGroup,     !isLeft);
-    applyActive(ui->inspRightGroup, !isLeft);
+    refreshStyle(ui->leftGroup, isLeft);
+    refreshStyle(ui->inspLeftGroup, isLeft);
+    refreshStyle(ui->rightGroup, !isLeft);
+    refreshStyle(ui->inspRightGroup, !isLeft);
+
+    ui->lblActiveTarget->setText(isLeft ? "Target: Library A (Left)" : "Target: Library B (Right)");
 }
 
+QVector<PresetData>& LibraryEditorDialog::activePresets()
+{
+    return (m_activeSide == Side::Left) ? m_leftPresets : m_rightPresets;
+}
 
+QListWidget* LibraryEditorDialog::activeListWidget() const
+{
+    return (m_activeSide == Side::Left) ? ui->listLeft : ui->listRight;
+}
 
-PresetList& LibraryEditorDialog::activePresets() { return (m_activeSide == Side::Left) ? m_leftPresets : m_rightPresets; }
-QListWidget* LibraryEditorDialog::activeListWidget() const { return (m_activeSide == Side::Left) ? ui->listLeft : ui->listRight; }
+void LibraryEditorDialog::updateInspector(bool isLeft, const PresetData &p)
+{
+    const QStringList channels = {"Clean", "Crunch", "Lead", "Ultra"};
+    const QStringList modTypes = {"CHORUS", "FLANGER", "PHASER", "TREMOLO"};
+    const QStringList soaks    = {"No Speaker", "1W", "5W", "20W", "40W"};
 
+    int chIdx   = p.channelIndex();
+    int soakIdx = p.powerSoakIndex();
+    int mType   = p.modulationTypeIndex();
+    int mRate   = p.modulationRate();
+    int delMs   = graphToDelayMs(p.delayTime);
+
+    QString headerText = QString("#%1 — %2").arg(p.number, 3, 10, QChar('0')).arg(p.name);
+    QString badgesText = QString("Channel: %1%2 • Soak: %3\nNoise Gate: %4 • FX Loop: %5")
+                             .arg(channels.at(chIdx))
+                             .arg(p.channelBoost != 0 ? " (+Boost)" : "")
+                             .arg(soaks.at(soakIdx))
+                             .arg(p.noiseGate != 0 ? "ON" : "OFF")
+                             .arg(p.fxLoop != 0 ? "ON" : "OFF");
+
+    if (isLeft) {
+        ui->lblLeftHeader->setText(headerText);
+        ui->lblLeftBadges->setText(badgesText);
+        ui->barLeftGain->setValue(p.gain);             ui->valLeftGain->setText(QString::number(p.gain));
+        ui->barLeftVolume->setValue(p.volume);         ui->valLeftVolume->setText(QString::number(p.volume));
+        ui->barLeftBass->setValue(p.bass);             ui->valLeftBass->setText(QString::number(p.bass));
+        ui->barLeftMid->setValue(p.mid);               ui->valLeftMid->setText(QString::number(p.mid));
+        ui->barLeftTreble->setValue(p.treble);         ui->valLeftTreble->setText(QString::number(p.treble));
+        ui->barLeftResonance->setValue(p.resonance);   ui->valLeftResonance->setText(QString::number(p.resonance));
+        ui->barLeftPresence->setValue(p.presence);     ui->valLeftPresence->setText(QString::number(p.presence));
+        ui->barLeftReverb->setValue(p.reverb);         ui->valLeftReverb->setText(QString::number(p.reverb));
+        ui->barLeftDelayLevel->setValue(p.delayLevel); ui->valLeftDelayLevel->setText(QString::number(p.delayLevel));
+        ui->barLeftDelayTime->setValue(p.delayTime);   ui->valLeftDelayTime->setText(QString("%1 ms").arg(delMs));
+        ui->barLeftDelayFb->setValue(p.delayFeedback); ui->valLeftDelayFb->setText(QString::number(p.delayFeedback));
+        ui->lblLeftModType->setText(QString("MODULATION — %1").arg(modTypes.at(mType)));
+        ui->barLeftModInt->setValue(p.modIntensity);   ui->valLeftModInt->setText(QString::number(p.modIntensity));
+        ui->barLeftModRate->setValue(mRate);           ui->valLeftModRate->setText(QString::number(mRate));
+    } else {
+        ui->lblRightHeader->setText(headerText);
+        ui->lblRightBadges->setText(badgesText);
+        ui->barRightGain->setValue(p.gain);             ui->valRightGain->setText(QString::number(p.gain));
+        ui->barRightVolume->setValue(p.volume);         ui->valRightVolume->setText(QString::number(p.volume));
+        ui->barRightBass->setValue(p.bass);             ui->valRightBass->setText(QString::number(p.bass));
+        ui->barRightMid->setValue(p.mid);               ui->valRightMid->setText(QString::number(p.mid));
+        ui->barRightTreble->setValue(p.treble);         ui->valRightTreble->setText(QString::number(p.treble));
+        ui->barRightResonance->setValue(p.resonance);   ui->valRightResonance->setText(QString::number(p.resonance));
+        ui->barRightPresence->setValue(p.presence);     ui->valRightPresence->setText(QString::number(p.presence));
+        ui->barRightReverb->setValue(p.reverb);         ui->valRightReverb->setText(QString::number(p.reverb));
+        ui->barRightDelayLevel->setValue(p.delayLevel); ui->valRightDelayLevel->setText(QString::number(p.delayLevel));
+        ui->barRightDelayTime->setValue(p.delayTime);   ui->valRightDelayTime->setText(QString("%1 ms").arg(delMs));
+        ui->barRightDelayFb->setValue(p.delayFeedback); ui->valRightDelayFb->setText(QString::number(p.delayFeedback));
+        ui->lblRightModType->setText(QString("MODULATION — %1").arg(modTypes.at(mType)));
+        ui->barRightModInt->setValue(p.modIntensity);   ui->valRightModInt->setText(QString::number(p.modIntensity));
+        ui->barRightModRate->setValue(mRate);           ui->valRightModRate->setText(QString::number(mRate));
+    }
+}
 bool LibraryEditorDialog::eventFilter(QObject *obj, QEvent *event)
 {
-    auto handleDrop = [&](QListWidget *dst, QListWidget *src, bool leftToRight) -> bool {
+    auto handleDrop = [&](QListWidget *dst) -> bool {
         if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove) {
-            if (((QDropEvent*)event)->source() == src) { ((QDropEvent*)event)->acceptProposedAction(); return true; }
-        } else if (event->type() == QEvent::Drop) {
-            QDropEvent *de = (QDropEvent*)event;
-            if (de->source() == src) {
-                QListWidgetItem *it = dst->itemAt(de->position().toPoint());
-                dst->setCurrentRow(it ? dst->row(it) : std::max(0, dst->currentRow()));
-                onTransferPresets(leftToRight);
-                de->acceptProposedAction();
+            auto *de = static_cast<QDropEvent*>(event);
+            if (de->source() == ui->listLeft || de->source() == ui->listRight) {
+                de->setDropAction(Qt::CopyAction);
+                de->accept();
                 return true;
             }
+        } else if (event->type() == QEvent::Drop) {
+            auto *de = static_cast<QDropEvent*>(event);
+            auto *src = qobject_cast<QListWidget*>(de->source());
+            if (!src || (src != ui->listLeft && src != ui->listRight)) return false;
+
+            de->setDropAction(Qt::CopyAction);
+            de->accept();
+
+            QListWidgetItem *targetItem = dst->itemAt(dst->viewport()->mapFrom(dst, de->position().toPoint()));
+            int targetRow = targetItem ? dst->row(targetItem) : dst->currentRow();
+            if (targetRow < 0) targetRow = 0;
+
+            const QList<QListWidgetItem*> selected = src->selectedItems();
+            if (selected.isEmpty()) return true;
+
+            QList<int> rows;
+            for (QListWidgetItem *it : selected) {
+                int r = src->row(it);
+                if (r >= 0 && r < 128 && !rows.contains(r)) rows.append(r);
+            }
+            std::sort(rows.begin(), rows.end());
+            if (rows.isEmpty()) return true;
+
+            bool srcIsLeft = (src == ui->listLeft);
+            bool dstIsLeft = (dst == ui->listLeft);
+            QVector<PresetData> &srcVec = srcIsLeft ? m_leftPresets : m_rightPresets;
+            QVector<PresetData> &dstVec = dstIsLeft ? m_leftPresets : m_rightPresets;
+
+            if (src == dst) {
+                // CAS 1 : Réorganisation interne (A -> A ou B -> B) d'un ou plusieurs presets
+                QVector<PresetData> movedPresets;
+                for (int r : rows) {
+                    movedPresets.append(srcVec[r]);
+                }
+
+                // Calcule la position d'insertion après retrait des éléments sélectionnés
+                int insertPos = targetRow;
+                for (int r : rows) {
+                    if (r < targetRow) insertPos--;
+                }
+
+                // Retire les presets déplacés (de la fin vers le début pour garder les index valides)
+                for (int i = rows.size() - 1; i >= 0; --i) {
+                    srcVec.removeAt(rows[i]);
+                }
+
+                insertPos = std::clamp(insertPos, 0, static_cast<int>(srcVec.size()));
+                for (int i = 0; i < movedPresets.size(); ++i) {
+                    srcVec.insert(insertPos + i, movedPresets[i]);
+                }
+
+                // Renumérote 1..128
+                for (int i = 0; i < srcVec.size(); ++i) {
+                    srcVec[i].number = i + 1;
+                }
+
+                refreshList(dst, srcVec, dstIsLeft ? ui->searchLeft : ui->searchRight);
+                dst->clearSelection();
+                for (int i = 0; i < movedPresets.size() && (insertPos + i) < dst->count(); ++i) {
+                    dst->item(insertPos + i)->setSelected(true);
+                }
+                dst->setCurrentRow(std::clamp(insertPos, 0, dst->count() - 1));
+                markModified(dstIsLeft, true);
+            } else {
+                // CAS 2 : Copie croisée (A -> B ou B -> A) d'un ou plusieurs presets
+                int countCopied = 0;
+                for (int i = 0; i < rows.size(); ++i) {
+                    int destIdx = targetRow + i;
+                    if (destIdx >= 128) break;
+                    dstVec[destIdx] = srcVec[rows[i]];
+                    dstVec[destIdx].number = destIdx + 1;
+                    countCopied++;
+                }
+
+                refreshList(dst, dstVec, dstIsLeft ? ui->searchLeft : ui->searchRight);
+                dst->clearSelection();
+                for (int i = 0; i < countCopied && (targetRow + i) < dst->count(); ++i) {
+                    dst->item(targetRow + i)->setSelected(true);
+                }
+                dst->setCurrentRow(std::clamp(targetRow, 0, dst->count() - 1));
+                markModified(dstIsLeft, true);
+            }
+            return true;
         }
         return false;
     };
-    if (obj == ui->listLeft->viewport()  && handleDrop(ui->listLeft,  ui->listRight, false)) return true;
-    if (obj == ui->listRight->viewport() && handleDrop(ui->listRight, ui->listLeft,  true))  return true;
+
+    if (obj == ui->listLeft || obj == ui->listLeft->viewport()) {
+        if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::FocusIn) {
+            setActiveSide(Side::Left);
+        }
+        if (handleDrop(ui->listLeft)) return true;
+    }
+    if (obj == ui->listRight || obj == ui->listRight->viewport()) {
+        if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::FocusIn) {
+            setActiveSide(Side::Right);
+        }
+        if (handleDrop(ui->listRight)) return true;
+    }
+
+    if (event->type() == QEvent::KeyPress) {
+        auto *ke = static_cast<QKeyEvent*>(event);
+        if (ke->key() == Qt::Key_F2)     { onRename(); return true; }
+        if (ke->key() == Qt::Key_Delete) { onInitPreset(); return true; }
+    }
+
     return QDialog::eventFilter(obj, event);
 }
-void LibraryEditorDialog::refreshList(QListWidget *listWidget, PresetList &presets, QLineEdit *searchBox)
+
+void LibraryEditorDialog::refreshList(QListWidget *listWidget, QVector<PresetData> &presets, QLineEdit *searchBox)
 {
-    const QString slotsStr = "ABCD";
-    const QStringList channels = {"Clean", "Crunch", "Lead", "Ultra"};
     int prevRow = listWidget->currentRow();
+    QString filter = searchBox ? searchBox->text().trimmed() : QString();
+
     listWidget->blockSignals(true);
     listWidget->clear();
+
+    const QString slotsStr = "ABCD";
+    const QStringList channels = {"Clean", "Crunch", "Lead", "Ultra"};
+
     for (int i = 0; i < presets.size(); ++i) {
         presets[i].number = i + 1;
         bool isEmpty = presets[i].isEmptyDefault();
-        int chIdx = std::clamp((int)std::round(presets[i].channelType / 42.0), 0, 3);
         QString label = isEmpty
                             ? QString("%1  [%2-%3]  —  %4")
                                   .arg(i + 1, 3, 10, QChar('0')).arg((i / 4) + 1).arg(slotsStr.at(i % 4))
                                   .arg(presets[i].name)
                             : QString("%1  [%2-%3]  —  %4   (%5)")
                                   .arg(i + 1, 3, 10, QChar('0')).arg((i / 4) + 1).arg(slotsStr.at(i % 4))
-                                  .arg(presets[i].name).arg(channels.at(chIdx));
+                                  .arg(presets[i].name).arg(channels.at(presets[i].channelIndex()));
 
-        QListWidgetItem *item = new QListWidgetItem(label, listWidget);
+        auto *item = new QListWidgetItem(label, listWidget);
         if (isEmpty) {
             item->setForeground(QBrush(QColor("#7f8c8d")));
-            QFont f = item->font(); f.setItalic(true); item->setFont(f);
+            QFont f = item->font();
+            f.setItalic(true);
+            item->setFont(f);
+        }
+        if (!filter.isEmpty() && !label.contains(filter, Qt::CaseInsensitive)) {
+            item->setHidden(true);
         }
     }
-    if (prevRow >= 0 && prevRow < listWidget->count()) listWidget->setCurrentRow(prevRow);
+
+    if (prevRow >= 0 && prevRow < listWidget->count()) {
+        listWidget->setCurrentRow(prevRow);
+    }
     listWidget->blockSignals(false);
-    int cur = listWidget->currentRow();
-    if (cur >= 0 && cur < presets.size()) updateInspector(listWidget == ui->listLeft, presets[cur]);
-    if (searchBox && !searchBox->text().isEmpty()) emit searchBox->textChanged(searchBox->text());
 }
 
+void LibraryEditorDialog::onOpenFile(bool isLeft)
+{
+    QString file = QFileDialog::getOpenFileName(this, isLeft ? "Open Library A" : "Open Library B",
+                                                Gm40Storage::defaultLibraryDir(), "GM40 Files (*.gm40)");
+    if (file.isEmpty()) return;
+
+    auto &targetVec = isLeft ? m_leftPresets : m_rightPresets;
+    if (Gm40Storage::loadLibrary(file, targetVec)) {
+        if (isLeft) {
+            m_leftPath = file;
+            markModified(true, false);
+            ui->lblLeftPath->setToolTip(file);
+            refreshList(ui->listLeft, m_leftPresets, ui->searchLeft);
+            if (ui->listLeft->count() > 0) ui->listLeft->setCurrentRow(0);
+        } else {
+            m_rightPath = file;
+            markModified(false, false);
+            ui->lblRightPath->setToolTip(file);
+            refreshList(ui->listRight, m_rightPresets, ui->searchRight);
+            if (ui->listRight->count() > 0) ui->listRight->setCurrentRow(0);
+        }
+    }
+}
+
+void LibraryEditorDialog::onSaveFile(bool isLeft)
+{
+    QString &path = isLeft ? m_leftPath : m_rightPath;
+    if (path.isEmpty() || path.startsWith(":/")) {
+        onSaveAsFile(isLeft);
+        return;
+    }
+    auto &vec = isLeft ? m_leftPresets : m_rightPresets;
+    if (Gm40Storage::saveLibrary(path, vec)) {
+        markModified(isLeft, false);
+        if (isLeft) {
+            emit librarySaved(m_leftPresets, m_leftPath);
+            QMessageBox::information(this, "Library A Saved",
+                                     QString("Library A saved to:\n%1\n\nActive bank and amplifier are being updated.").arg(m_leftPath));
+        } else {
+            QMessageBox::information(this, "Library B Saved", QString("Library B saved successfully to:\n%1").arg(m_rightPath));
+        }
+    }
+}
+
+void LibraryEditorDialog::onSaveAsFile(bool isLeft)
+{
+    QString &path = isLeft ? m_leftPath : m_rightPath;
+    QString defaultName = isLeft ? "/custom_bank.gm40" : "/library_b.gm40";
+    QString defaultPath = path.startsWith(":/") ? (Gm40Storage::defaultLibraryDir() + defaultName) : path;
+    QString file = QFileDialog::getSaveFileName(this, isLeft ? "Save Library A As..." : "Save Library B As...",
+                                                defaultPath, "GM40 Files (*.gm40)");
+    if (file.isEmpty()) return;
+    if (!file.endsWith(".gm40", Qt::CaseInsensitive)) file += ".gm40";
+
+    auto &vec = isLeft ? m_leftPresets : m_rightPresets;
+    if (Gm40Storage::saveLibrary(file, vec)) {
+        path = file;
+        markModified(isLeft, false);
+        if (isLeft) {
+            ui->lblLeftPath->setToolTip(file);
+            emit librarySaved(m_leftPresets, m_leftPath);
+            QMessageBox::information(this, "Library A Saved",
+                                     QString("Library A saved to:\n%1\n\nActive bank and amplifier are being updated.").arg(file));
+        } else {
+            ui->lblRightPath->setToolTip(file);
+            QMessageBox::information(this, "Library B Saved", QString("Library B saved successfully to:\n%1").arg(file));
+        }
+    }
+}
 void LibraryEditorDialog::onCreateNewLibrary()
 {
-    QString defaultDir = getDefaultDir();
+    QMessageBox msg(this);
+    msg.setWindowTitle("Create New Library (.gm40)");
+    msg.setIcon(QMessageBox::Question);
+    msg.setText("How would you like to initialize the new 128-preset library?");
+    QPushButton *btnEmpty   = msg.addButton("Empty Library (128 Empty Presets)", QMessageBox::ActionRole);
+    QPushButton *btnCopy    = msg.addButton("Copy an Existing Library...", QMessageBox::ActionRole);
+    QPushButton *btnFactory = msg.addButton("From Factory Presets", QMessageBox::ActionRole);
+    msg.addButton(QMessageBox::Cancel);
+    msg.exec();
 
-    // 1. Boîte de choix du modèle de création
-    QMessageBox box(this);
-    box.setWindowTitle("Create New Library");
-    box.setIcon(QMessageBox::Question);
-    box.setText("How do you want to create the new library?");
+    QAbstractButton *clicked = msg.clickedButton();
+    if (!clicked || clicked == msg.button(QMessageBox::Cancel)) return;
 
-    QPushButton *btnEmpty    = box.addButton("Create New Empty Library", QMessageBox::ActionRole);
-    QPushButton *btnExisting = box.addButton("Copy Existing Library",    QMessageBox::ActionRole);
-    QPushButton *btnFactory  = box.addButton("Copy Factory Library",     QMessageBox::ActionRole);
-    QPushButton *btnCancel   = box.addButton(QMessageBox::Cancel);
-
-    box.exec();
-    QAbstractButton *clicked = box.clickedButton();
-    if (!clicked || clicked == btnCancel) return;
-
-    PresetList newPresets(128);
-
-    // 2. Préparation des 128 presets selon l'option choisie
+    QVector<PresetData> newPresets(128);
     if (clicked == btnEmpty) {
         for (int i = 0; i < 128; ++i) {
             PresetData def;
             def.number = i + 1;
             newPresets[i] = def;
         }
-    } else if (clicked == btnExisting) {
-        QString srcFile = QFileDialog::getOpenFileName(this, "Select Existing Library to Copy",
-                                                       defaultDir, "GM40 Files (*.gm40)");
-        if (srcFile.isEmpty()) return;
-        if (!loadGm40FromFile(srcFile, newPresets)) {
-            QMessageBox::warning(this, "Error", "Unable to read the selected .gm40 file.");
-            return;
-        }
+    } else if (clicked == btnCopy) {
+        QString srcFile = QFileDialog::getOpenFileName(this, "Select Library to Copy", Gm40Storage::defaultLibraryDir(), "GM40 Files (*.gm40)");
+        if (srcFile.isEmpty() || !Gm40Storage::loadLibrary(srcFile, newPresets)) return;
     } else if (clicked == btnFactory) {
-        if (!loadGm40FromFile(":/factory.gm40", newPresets)) {
-            QMessageBox::warning(this, "Error", "Unable to load factory presets.");
-            return;
-        }
+        QString diskFactory = Gm40Storage::defaultLibraryDir() + "/factory.gm40";
+        if (QFile::exists(diskFactory)) Gm40Storage::loadLibrary(diskFactory, newPresets);
+        else Gm40Storage::loadLibrary(":/factory.gm40", newPresets);
     }
 
-    // 3. Choix du nom et de l'emplacement du nouveau fichier dans le répertoire par défaut
-    QString destFile = QFileDialog::getSaveFileName(this, "Save New Library As",
-                                                    defaultDir + "/new_library.gm40",
-                                                    "GM40 Files (*.gm40)");
+    QString destFile = QFileDialog::getSaveFileName(this, "Save New Library As...", Gm40Storage::defaultLibraryDir() + "/new_library.gm40", "GM40 Files (*.gm40)");
     if (destFile.isEmpty()) return;
     if (!destFile.endsWith(".gm40", Qt::CaseInsensitive)) destFile += ".gm40";
 
-    if (!saveGm40ToFile(destFile, newPresets)) {
-        QMessageBox::warning(this, "Error", "Unable to write the new library file.");
-        return;
-    }
+    if (!Gm40Storage::saveLibrary(destFile, newPresets)) return;
 
-    // 4. Demande où ouvrir la nouvelle librairie
-    QMessageBox openBox(this);
-    openBox.setWindowTitle("Open New Library");
-    openBox.setIcon(QMessageBox::Question);
-    openBox.setText(QString("Library created:\n%1\n\nWhere do you want to open it?").arg(destFile));
+    QMessageBox targetMsg(this);
+    targetMsg.setWindowTitle("Open Created Library");
+    targetMsg.setText(QString("Library '%1' created.\nWhere would you like to load it?").arg(QFileInfo(destFile).fileName()));
+    QPushButton *btnLoadA = targetMsg.addButton("Load into Library A (Left)", QMessageBox::ActionRole);
+    QPushButton *btnLoadB = targetMsg.addButton("Load into Library B (Right)", QMessageBox::ActionRole);
+    targetMsg.addButton("Don't Load", QMessageBox::RejectRole);
+    targetMsg.exec();
 
-    QPushButton *btnOpenA  = openBox.addButton("Open new library in Inspector A",      QMessageBox::ActionRole);
-    QPushButton *btnOpenB  = openBox.addButton("Open new library in Inspector B",      QMessageBox::ActionRole);
-    QPushButton *btnNoOpen = openBox.addButton("Do not open new library in Inspector", QMessageBox::RejectRole);
-
-    openBox.exec();
-    QAbstractButton *choice = openBox.clickedButton();
-    if (!choice || choice == btnNoOpen) return;
-
-    if (choice == btnOpenA) {
-        if (m_leftDirty) {
-            if (QMessageBox::question(this, "Modifications non enregistrées",
-                                      "Library A contient des modifications non enregistrées. Continuer et écraser ?") != QMessageBox::Yes) {
-                return;
-            }
-        }
+    if (targetMsg.clickedButton() == btnLoadA) {
         m_leftPresets = newPresets;
         m_leftPath = destFile;
         markModified(true, false);
+        ui->lblLeftPath->setToolTip(destFile);
         refreshList(ui->listLeft, m_leftPresets, ui->searchLeft);
-        setActiveSide(Side::Left);
         emit librarySaved(m_leftPresets, m_leftPath);
-    } else if (choice == btnOpenB) {
-        if (m_rightDirty) {
-            if (QMessageBox::question(this, "Modifications non enregistrées",
-                                      "Library B contient des modifications non enregistrées. Continuer et écraser ?") != QMessageBox::Yes) {
-                return;
-            }
-        }
+    } else if (targetMsg.clickedButton() == btnLoadB) {
         m_rightPresets = newPresets;
         m_rightPath = destFile;
         markModified(false, false);
+        ui->lblRightPath->setToolTip(destFile);
         refreshList(ui->listRight, m_rightPresets, ui->searchRight);
-        setActiveSide(Side::Right);
     }
 }
-
-
-
-
-void LibraryEditorDialog::onOpenFile(bool isLeft)
-{
-    if (isLeft ? m_leftDirty : m_rightDirty) {
-        if (QMessageBox::question(this, "Modifications non enregistrées",
-                                  "Cette librairie contient des modifications non enregistrées. Continuer et écraser ?") != QMessageBox::Yes)
-            return;
-    }
-
-    QString file = QFileDialog::getOpenFileName(this,
-                                                isLeft ? "Open Library A" : "Open Library B",
-                                                getDefaultDir(),
-                                                "GM40 Files (*.gm40)");
-    if (file.isEmpty()) return;
-
-    PresetList &target = isLeft ? m_leftPresets : m_rightPresets;
-    if (loadGm40FromFile(file, target)) {
-        (isLeft ? m_leftPath : m_rightPath) = file;
-        markModified(isLeft, false);
-        refreshList(isLeft ? ui->listLeft : ui->listRight, target, isLeft ? ui->searchLeft : ui->searchRight);
-        setActiveSide(isLeft ? Side::Left : Side::Right);
-    } else {
-        QMessageBox::warning(this, "Error", "Unable to read the selected .gm40 file.");
-    }
-}
-
-
-
-
-void LibraryEditorDialog::onSaveFile(bool isLeft)
-{
-    const QString &path = isLeft ? m_leftPath : m_rightPath;
-    if (path.isEmpty() || path.startsWith(":/")) { onSaveAsFile(isLeft); return; }
-    const PresetList &presets = isLeft ? m_leftPresets : m_rightPresets;
-    if (saveGm40ToFile(path, presets)) {
-        markModified(isLeft, false);
-        if (isLeft) emit librarySaved(m_leftPresets, m_leftPath);
-        QMessageBox::information(this, "Saved",
-                                 isLeft ? QString("Library A saved and synchronized with the amp:\n%1").arg(path)
-                                        : QString("Library B saved to:\n%1").arg(path));
-    } else QMessageBox::warning(this, "Error", "Unable to write to file.");
-}
-
-
-
-void LibraryEditorDialog::onSaveAsFile(bool isLeft)
-{
-    QString defaultPath = getDefaultDir() + (isLeft ? "/library_A.gm40" : "/library_B.gm40");
-    QString file = QFileDialog::getSaveFileName(this,
-                                                "Save Library As",
-                                                defaultPath,
-                                                "GM40 Files (*.gm40)");
-    if (file.isEmpty()) return;
-    if (!file.endsWith(".gm40", Qt::CaseInsensitive)) file += ".gm40";
-
-    const PresetList &presets = isLeft ? m_leftPresets : m_rightPresets;
-    if (saveGm40ToFile(file, presets)) {
-        (isLeft ? m_leftPath : m_rightPath) = file;
-        markModified(isLeft, false);
-        if (isLeft) emit librarySaved(m_leftPresets, m_leftPath);
-        QMessageBox::information(this, "Saved",
-                                 isLeft ? QString("Library A exported and synchronized with the amp:\n%1").arg(file)
-                                        : QString("Library B exported to:\n%1").arg(file));
-    } else {
-        QMessageBox::warning(this, "Error", "Unable to write to file.");
-    }
-}
-
-
 
 void LibraryEditorDialog::onTransferPresets(bool leftToRight)
 {
-    QListWidget *srcList = leftToRight ? ui->listLeft : ui->listRight;
+    QListWidget *srcList = leftToRight ? ui->listLeft  : ui->listRight;
     QListWidget *dstList = leftToRight ? ui->listRight : ui->listLeft;
-    PresetList &srcPresets = leftToRight ? m_leftPresets : m_rightPresets;
-    PresetList &dstPresets = leftToRight ? m_rightPresets : m_leftPresets;
-    ItemList selected = srcList->selectedItems();
-    int destStart = dstList->currentRow();
-    if (selected.isEmpty() || destStart < 0 || destStart >= dstPresets.size()) return;
-    IntList indices;
-    for (QListWidgetItem *it : selected) indices.append(srcList->row(it));
-    std::sort(indices.begin(), indices.end());
-    if (indices.size() > 1) {
-        int endSlot = std::min(128, destStart + (int)indices.size());
-        if (QMessageBox::question(this, "Batch Copy",
-                                  QString("Copy %1 presets into %2 (slots #%3 to #%4)?")
-                                      .arg(indices.size()).arg(leftToRight ? "Library B" : "Library A").arg(destStart + 1).arg(endSlot)) != QMessageBox::Yes)
-            return;
+    auto &srcVec = leftToRight ? m_leftPresets  : m_rightPresets;
+    auto &dstVec = leftToRight ? m_rightPresets : m_leftPresets;
+
+    const QList<QListWidgetItem*> selected = srcList->selectedItems();
+    if (selected.isEmpty()) return;
+
+    QList<int> rows;
+    for (QListWidgetItem *it : selected) rows.append(srcList->row(it));
+    std::sort(rows.begin(), rows.end());
+
+    int dstStart = dstList->currentRow();
+    if (dstStart < 0) dstStart = rows.first();
+
+    int offset = 0;
+    for (int src : rows) {
+        int dst = dstStart + offset;
+        if (dst >= 128) break;
+        if (src >= 0 && src < srcVec.size()) {
+            dstVec[dst] = srcVec[src];
+            dstVec[dst].number = dst + 1;
+        }
+        offset++;
     }
-    int target = destStart;
-    for (int idx : indices) {
-        if (target >= dstPresets.size()) break;
-        dstPresets[target] = srcPresets[idx];
-        dstPresets[target].number = target + 1;
-        target++;
-    }
+
+    refreshList(dstList, dstVec, leftToRight ? ui->searchRight : ui->searchLeft);
+    dstList->setCurrentRow(std::min(dstStart, 127));
     markModified(!leftToRight, true);
-    refreshList(dstList, dstPresets, leftToRight ? ui->searchRight : ui->searchLeft);
-    dstList->setCurrentRow(destStart);
-    setActiveSide(leftToRight ? Side::Right : Side::Left);
 }
 void LibraryEditorDialog::onCopyInternal()
 {
+    bool isLeft = (m_activeSide == Side::Left);
     QListWidget *list = activeListWidget();
-    PresetList &presets = activePresets();
+    auto &presets = activePresets();
+    QString bankName = isLeft ? "Library A" : "Library B";
+
     int src = list->currentRow();
     if (src < 0 || src >= presets.size()) return;
+
     PresetSelectorDialog dlg(presets, src, this);
-    dlg.setWindowTitle(QString("Copy '%1' to which slot?").arg(presets[src].name));
+    dlg.setWindowTitle(QString("[%1] Copy '%2' to which slot?").arg(bankName, presets[src].name));
     if (dlg.exec() == QDialog::Accepted) {
         int dst = dlg.selectedPresetIndex();
-        if (dst >= 0 && dst < presets.size()) {
+        if (dst >= 0 && dst < 128 && dst != src) {
             presets[dst] = presets[src];
             presets[dst].number = dst + 1;
-            markModified(m_activeSide == Side::Left, true);
-            refreshList(list, presets, (m_activeSide == Side::Left) ? ui->searchLeft : ui->searchRight);
+            refreshList(list, presets, isLeft ? ui->searchLeft : ui->searchRight);
             list->setCurrentRow(dst);
+            markModified(isLeft, true);
         }
     }
 }
+
 void LibraryEditorDialog::onSwapInternal()
 {
+    bool isLeft = (m_activeSide == Side::Left);
     QListWidget *list = activeListWidget();
-    PresetList &presets = activePresets();
+    auto &presets = activePresets();
+    QString bankName = isLeft ? "Library A" : "Library B";
+
     int src = list->currentRow();
     if (src < 0 || src >= presets.size()) return;
+
     PresetSelectorDialog dlg(presets, src, this);
-    dlg.setWindowTitle(QString("Swap '%1' with which slot?").arg(presets[src].name));
+    dlg.setWindowTitle(QString("[%1] Swap '%2' with which slot?").arg(bankName, presets[src].name));
     if (dlg.exec() == QDialog::Accepted) {
         int dst = dlg.selectedPresetIndex();
-        if (dst >= 0 && dst < presets.size() && dst != src) {
+        if (dst >= 0 && dst < 128 && dst != src) {
             std::swap(presets[src], presets[dst]);
-            markModified(m_activeSide == Side::Left, true);
-            refreshList(list, presets, (m_activeSide == Side::Left) ? ui->searchLeft : ui->searchRight);
+            presets[src].number = src + 1;
+            presets[dst].number = dst + 1;
+            refreshList(list, presets, isLeft ? ui->searchLeft : ui->searchRight);
             list->setCurrentRow(dst);
+            markModified(isLeft, true);
         }
     }
 }
+
 void LibraryEditorDialog::onMoveUp()
 {
+    bool isLeft = (m_activeSide == Side::Left);
     QListWidget *list = activeListWidget();
-    PresetList &presets = activePresets();
-    int row = list->currentRow();
-    if (row <= 0 || row >= presets.size()) return;
-    std::swap(presets[row], presets[row - 1]);
-    markModified(m_activeSide == Side::Left, true);
-    refreshList(list, presets, (m_activeSide == Side::Left) ? ui->searchLeft : ui->searchRight);
-    list->setCurrentRow(row - 1);
+    auto &presets = activePresets();
+
+    const QList<QListWidgetItem*> selected = list->selectedItems();
+    if (selected.isEmpty()) return;
+
+    QList<int> rows;
+    for (QListWidgetItem *it : selected) {
+        int r = list->row(it);
+        if (r >= 0 && r < presets.size() && !rows.contains(r)) rows.append(r);
+    }
+    std::sort(rows.begin(), rows.end());
+    if (rows.isEmpty() || rows.first() <= 0) return;
+
+    for (int r : rows) {
+        std::swap(presets[r], presets[r - 1]);
+        presets[r].number = r + 1;
+        presets[r - 1].number = r;
+    }
+
+    int cur = list->currentRow();
+    refreshList(list, presets, isLeft ? ui->searchLeft : ui->searchRight);
+    list->clearSelection();
+    for (int r : rows) {
+        if (r - 1 >= 0 && r - 1 < list->count()) {
+            list->item(r - 1)->setSelected(true);
+        }
+    }
+    if (cur > 0 && cur - 1 < list->count()) {
+        list->setCurrentRow(cur - 1);
+    }
+    markModified(isLeft, true);
 }
+
 void LibraryEditorDialog::onMoveDown()
 {
+    bool isLeft = (m_activeSide == Side::Left);
     QListWidget *list = activeListWidget();
-    PresetList &presets = activePresets();
-    int row = list->currentRow();
-    if (row < 0 || row >= presets.size() - 1) return;
-    std::swap(presets[row], presets[row + 1]);
-    markModified(m_activeSide == Side::Left, true);
-    refreshList(list, presets, (m_activeSide == Side::Left) ? ui->searchLeft : ui->searchRight);
-    list->setCurrentRow(row + 1);
+    auto &presets = activePresets();
+
+    const QList<QListWidgetItem*> selected = list->selectedItems();
+    if (selected.isEmpty()) return;
+
+    QList<int> rows;
+    for (QListWidgetItem *it : selected) {
+        int r = list->row(it);
+        if (r >= 0 && r < presets.size() && !rows.contains(r)) rows.append(r);
+    }
+    std::sort(rows.begin(), rows.end());
+    if (rows.isEmpty() || rows.last() + 1 >= presets.size()) return;
+
+    // Parcours en ordre inverse (du bas vers le haut) pour ne pas écraser les éléments suivants
+    for (int i = rows.size() - 1; i >= 0; --i) {
+        int r = rows[i];
+        std::swap(presets[r], presets[r + 1]);
+        presets[r].number = r + 1;
+        presets[r + 1].number = r + 2;
+    }
+
+    int cur = list->currentRow();
+    refreshList(list, presets, isLeft ? ui->searchLeft : ui->searchRight);
+    list->clearSelection();
+    for (int r : rows) {
+        if (r + 1 >= 0 && r + 1 < list->count()) {
+            list->item(r + 1)->setSelected(true);
+        }
+    }
+    if (cur >= 0 && cur + 1 < list->count()) {
+        list->setCurrentRow(cur + 1);
+    }
+    markModified(isLeft, true);
 }
+
 void LibraryEditorDialog::onRename()
 {
+    bool isLeft = (m_activeSide == Side::Left);
     QListWidget *list = activeListWidget();
-    PresetList &presets = activePresets();
-    int row = list->currentRow();
-    if (row < 0 || row >= presets.size()) return;
-    bool ok = false;
-    QString name = QInputDialog::getText(this, "Rename Preset", QString("New name for slot #%1:").arg(row + 1),
-                                         QLineEdit::Normal, presets[row].name, &ok).trimmed();
-    if (ok && !name.isEmpty()) {
-        presets[row].name = name;
-        markModified(m_activeSide == Side::Left, true);
-        refreshList(list, presets, (m_activeSide == Side::Left) ? ui->searchLeft : ui->searchRight);
-        list->setCurrentRow(row);
+    auto &presets = activePresets();
+    QString bankName = isLeft ? "Library A" : "Library B";
+
+    const QList<QListWidgetItem*> selected = list->selectedItems();
+    if (selected.isEmpty()) return;
+
+    QList<int> rows;
+    for (QListWidgetItem *it : selected) {
+        int r = list->row(it);
+        if (r >= 0 && r < presets.size() && !rows.contains(r)) rows.append(r);
+    }
+    std::sort(rows.begin(), rows.end());
+    if (rows.isEmpty()) return;
+
+    if (rows.size() == 1) {
+        int row = rows.first();
+        bool ok = false;
+        QString newName = QInputDialog::getText(this,
+                                                QString("Rename Preset (%1)").arg(bankName),
+                                                QString("New name for slot #%1:").arg(row + 1),
+                                                QLineEdit::Normal,
+                                                presets[row].name,
+                                                &ok);
+        if (ok && !newName.trimmed().isEmpty()) {
+            presets[row].name = newName.trimmed();
+            refreshList(list, presets, isLeft ? ui->searchLeft : ui->searchRight);
+            list->setCurrentRow(row);
+            markModified(isLeft, true);
+        }
+    } else {
+        bool ok = false;
+        QString baseName = QInputDialog::getText(this,
+                                                 QString("Batch Rename (%1 presets in %2)").arg(rows.size()).arg(bankName),
+                                                 QString("Base name (will be numbered 1 to %1):").arg(rows.size()),
+                                                 QLineEdit::Normal,
+                                                 presets[rows.first()].name,
+                                                 &ok);
+        if (ok && !baseName.trimmed().isEmpty()) {
+            QString cleanBase = baseName.trimmed();
+            for (int i = 0; i < rows.size(); ++i) {
+                presets[rows[i]].name = QString("%1 %2").arg(cleanBase).arg(i + 1);
+            }
+
+            int cur = list->currentRow();
+            refreshList(list, presets, isLeft ? ui->searchLeft : ui->searchRight);
+            list->clearSelection();
+            for (int r : rows) {
+                if (r >= 0 && r < list->count()) {
+                    list->item(r)->setSelected(true);
+                }
+            }
+            if (cur >= 0 && cur < list->count()) {
+                list->setCurrentRow(cur);
+            }
+            markModified(isLeft, true);
+        }
     }
 }
+
+
 void LibraryEditorDialog::onInitPreset()
 {
+    bool isLeft = (m_activeSide == Side::Left);
     QListWidget *list = activeListWidget();
-    PresetList &presets = activePresets();
-    ItemList selected = list->selectedItems();
+    auto &presets = activePresets();
+
+    const QList<QListWidgetItem*> selected = list->selectedItems();
     if (selected.isEmpty()) return;
-    QString msg = (selected.size() == 1)
-                      ? QString("Reset slot #%1 (%2) to a clean default template?").arg(list->row(selected.first()) + 1).arg(presets[list->row(selected.first())].name)
-                      : QString("Reset %1 selected presets to a clean default template?").arg(selected.size());
-    if (QMessageBox::question(this, "Reset Preset(s)", msg) != QMessageBox::Yes) return;
+
+    auto reply = QMessageBox::question(this, "Clear Presets",
+                                       QString("Reset %1 selected preset(s) to default 'Empty preset'?").arg(selected.size()),
+                                       QMessageBox::Yes | QMessageBox::No);
+    if (reply != QMessageBox::Yes) return;
+
     for (QListWidgetItem *it : selected) {
         int r = list->row(it);
         if (r >= 0 && r < presets.size()) {
@@ -614,197 +810,77 @@ void LibraryEditorDialog::onInitPreset()
             presets[r] = def;
         }
     }
-    markModified(m_activeSide == Side::Left, true);
-    refreshList(list, presets, (m_activeSide == Side::Left) ? ui->searchLeft : ui->searchRight);
+    int cur = list->currentRow();
+    refreshList(list, presets, isLeft ? ui->searchLeft : ui->searchRight);
+    if (cur >= 0) list->setCurrentRow(cur);
+    markModified(isLeft, true);
 }
+
 void LibraryEditorDialog::onExportPreset()
 {
     QListWidget *list = activeListWidget();
-    PresetList &presets = activePresets();
+    const auto &presets = activePresets();
+
     int row = list->currentRow();
     if (row < 0 || row >= presets.size()) return;
 
     const PresetData &p = presets[row];
-
     QString safeName = p.name;
     safeName.replace(QRegularExpression("[^a-zA-Z0-9_-]"), "_");
     if (safeName.isEmpty()) safeName = QString("Preset_%1").arg(row + 1);
 
     QString file = QFileDialog::getSaveFileName(this,
                                                 "Export Single Preset",
-                                                getDefaultDir() + "/" + safeName + ".gmp",
+                                                Gm40Storage::defaultLibraryDir() + "/" + safeName + ".gmp",
                                                 "GM40 Single Preset (*.gmp)");
     if (file.isEmpty()) return;
     if (!file.endsWith(".gmp", Qt::CaseInsensitive)) file += ".gmp";
 
-    QFile outFile(file);
-    if (!outFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
+    if (!Gm40Storage::saveSinglePreset(file, p)) {
         QMessageBox::warning(this, "Export Error", "Unable to write preset file to disk.");
         return;
     }
 
-    QTextStream out(&outFile);
-    out << "[preset]\n"
-        << "name=" << p.name << "\n"
-        << "modIntensity=" << p.modIntensity << "\n"
-        << "powerSoak=" << p.powerSoak << "\n"
-        << "delayTime=" << p.delayTime << "\n"
-        << "channelType=" << p.channelType << "\n"
-        << "noiseGate=" << p.noiseGate << "\n"
-        << "channelBoost=" << p.channelBoost << "\n"
-        << "bass=" << p.bass << "\n"
-        << "mid=" << p.mid << "\n"
-        << "treble=" << p.treble << "\n"
-        << "modType=" << p.modType << "\n"
-        << "resonance=" << p.resonance << "\n"
-        << "presence=" << p.presence << "\n"
-        << "delayFeedback=" << p.delayFeedback << "\n"
-        << "volume=" << p.volume << "\n"
-        << "delayLevel=" << p.delayLevel << "\n"
-        << "gain=" << p.gain << "\n"
-        << "reverb=" << p.reverb << "\n"
-        << "fxLoop=" << p.fxLoop << "\n";
-
-    QMessageBox::information(this, "Export Preset",
-                             QString("Preset '%1' exported to:\n%2").arg(p.name, file));
+    QMessageBox::information(this, "Preset Exported",
+                             QString("Preset '%1' exported successfully to:\n%2").arg(p.name, file));
 }
 
 void LibraryEditorDialog::onImportPreset()
 {
+    bool isLeft = (m_activeSide == Side::Left);
     QListWidget *list = activeListWidget();
-    PresetList &presets = activePresets();
+    auto &presets = activePresets();
+    QString bankName = isLeft ? "Library A" : "Library B";
+
     int row = list->currentRow();
     if (row < 0 || row >= presets.size()) return;
 
     QString file = QFileDialog::getOpenFileName(this,
-                                                "Import Single Preset",
-                                                getDefaultDir(),
+                                                QString("Import Single Preset into %1").arg(bankName),
+                                                Gm40Storage::defaultLibraryDir(),
                                                 "GM40 Single Preset (*.gmp)");
     if (file.isEmpty()) return;
 
-    QString targetLib = (m_activeSide == Side::Left) ? "Library A" : "Library B";
-    if (QMessageBox::question(this,
-                              "Import Preset",
-                              QString("Overwrite %1 slot #%2 (%3) with '%4'?")
-                                  .arg(targetLib)
-                                  .arg(row + 1)
-                                  .arg(presets[row].name)
-                                  .arg(QFileInfo(file).fileName()),
-                              QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
-        return;
-    }
-
-    QFile inFile(file);
-    if (!inFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        QMessageBox::warning(this, "Import Error", "Unable to read the selected .gmp file.");
-        return;
-    }
+    auto reply = QMessageBox::question(this,
+                                       "Import Preset",
+                                       QString("Overwrite %1 slot #%2 (%3) with '%4'?")
+                                           .arg(bankName)
+                                           .arg(row + 1)
+                                           .arg(presets[row].name)
+                                           .arg(QFileInfo(file).fileName()),
+                                       QMessageBox::Yes | QMessageBox::No);
+    if (reply != QMessageBox::Yes) return;
 
     PresetData imported = presets[row];
     imported.number = row + 1;
 
-    QTextStream in(&inFile);
-    while (!in.atEnd()) {
-        QString line = in.readLine().trimmed();
-        if (line.isEmpty() || line == "[preset]") continue;
-        if (line.contains('=')) {
-            int eq = line.indexOf('=');
-            QString k = line.left(eq).trimmed();
-            QString valStr = line.mid(eq + 1).trimmed();
-            int v = valStr.toInt();
-
-            if (k == "name")               imported.name = valStr;
-            else if (k == "modIntensity")  imported.modIntensity = v;
-            else if (k == "powerSoak")     imported.powerSoak = v;
-            else if (k == "delayTime")     imported.delayTime = v;
-            else if (k == "channelType")   imported.channelType = v;
-            else if (k == "noiseGate")     imported.noiseGate = v;
-            else if (k == "channelBoost")  imported.channelBoost = v;
-            else if (k == "bass")          imported.bass = v;
-            else if (k == "mid")           imported.mid = v;
-            else if (k == "treble")        imported.treble = v;
-            else if (k == "modType")       imported.modType = v;
-            else if (k == "resonance")     imported.resonance = v;
-            else if (k == "presence")      imported.presence = v;
-            else if (k == "delayFeedback") imported.delayFeedback = v;
-            else if (k == "volume")        imported.volume = v;
-            else if (k == "delayLevel")    imported.delayLevel = v;
-            else if (k == "gain")          imported.gain = v;
-            else if (k == "reverb")        imported.reverb = v;
-            else if (k == "fxLoop")        imported.fxLoop = v;
-        }
+    if (!Gm40Storage::loadSinglePreset(file, imported)) {
+        QMessageBox::warning(this, "Import Error", "Unable to read the selected .gmp file.");
+        return;
     }
 
     presets[row] = imported;
-    bool isLeft = (m_activeSide == Side::Left);
-    markModified(isLeft, true);
     refreshList(list, presets, isLeft ? ui->searchLeft : ui->searchRight);
     list->setCurrentRow(row);
-    updateInspector(isLeft, presets[row]);
-
-    if (ui->chkAutoAudition->isChecked()) {
-        emit auditionPresetRequested(presets[row]);
-    }
-}
-
-bool LibraryEditorDialog::loadGm40FromFile(const QString &filePath, PresetList &targetList)
-{
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return false;
-    targetList.resize(128);
-    QTextStream in(&file);
-    PresetData cur;
-    int idx = -1;
-    while (!in.atEnd()) {
-        QString line = in.readLine().trimmed();
-        if (line == "[preset]") {
-            if (idx >= 0 && idx < 128) targetList[idx] = cur;
-            cur = PresetData();
-        } else if (line.contains('=')) {
-            int eq = line.indexOf('=');
-            QString k = line.left(eq).trimmed();
-            int v = line.mid(eq + 1).trimmed().toInt();
-            if (k == "number")             { cur.number = v; idx = v - 1; }
-            else if (k == "name")          cur.name = line.mid(eq + 1).trimmed();
-            else if (k == "modIntensity")  cur.modIntensity = v;
-            else if (k == "powerSoak")     cur.powerSoak = v;
-            else if (k == "delayTime")     cur.delayTime = v;
-            else if (k == "channelType")   cur.channelType = v;
-            else if (k == "noiseGate")     cur.noiseGate = v;
-            else if (k == "channelBoost")  cur.channelBoost = v;
-            else if (k == "bass")          cur.bass = v;
-            else if (k == "mid")           cur.mid = v;
-            else if (k == "treble")        cur.treble = v;
-            else if (k == "modType")       cur.modType = v;
-            else if (k == "resonance")     cur.resonance = v;
-            else if (k == "presence")      cur.presence = v;
-            else if (k == "delayFeedback") cur.delayFeedback = v;
-            else if (k == "volume")        cur.volume = v;
-            else if (k == "delayLevel")    cur.delayLevel = v;
-            else if (k == "gain")          cur.gain = v;
-            else if (k == "reverb")        cur.reverb = v;
-            else if (k == "fxLoop")        cur.fxLoop = v;
-        }
-    }
-    if (idx >= 0 && idx < 128) targetList[idx] = cur;
-    return true;
-}
-bool LibraryEditorDialog::saveGm40ToFile(const QString &filePath, const PresetList &sourceList)
-{
-    QFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) return false;
-    QTextStream out(&file);
-    for (int i = 0; i < 128; ++i) {
-        const PresetData &p = sourceList[i];
-        out << "[preset]\nnumber=" << (i + 1) << "\nname=" << p.name
-            << "\nmodIntensity=" << p.modIntensity << "\npowerSoak=" << p.powerSoak
-            << "\ndelayTime=" << p.delayTime << "\nchannelType=" << p.channelType
-            << "\nnoiseGate=" << p.noiseGate << "\nchannelBoost=" << p.channelBoost
-            << "\nbass=" << p.bass << "\nmid=" << p.mid << "\ntreble=" << p.treble
-            << "\nmodType=" << p.modType << "\nresonance=" << p.resonance
-            << "\npresence=" << p.presence << "\ndelayFeedback=" << p.delayFeedback
-            << "\nvolume=" << p.volume << "\ndelayLevel=" << p.delayLevel
-            << "\ngain=" << p.gain << "\nreverb=" << p.reverb << "\nfxLoop=" << p.fxLoop << "\n";
-    }
-    return true;
+    markModified(isLeft, true);
 }

@@ -13,6 +13,7 @@ class SettingsDialog : public QDialog
 
 public:
     explicit SettingsDialog(int currentChannel,
+                            bool autoConnect,
                             bool globalSoak,
                             bool globalEq,
                             int channelCompPct,
@@ -21,6 +22,7 @@ public:
     ~SettingsDialog();
 
     int selectedChannel() const;
+    bool isAutoConnect() const;
     bool isGlobalSoak() const;
     bool isGlobalPowerEq() const;
     int channelCompensationPct() const;

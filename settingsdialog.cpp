@@ -1,11 +1,12 @@
 #include "settingsdialog.h"
 #include "ui_settingsdialog.h"
-#include "mainwindow.h"
+#include "gm40storage.h"
 
 #include <QFileDialog>
 #include <QDir>
 
 SettingsDialog::SettingsDialog(int currentChannel,
+                               bool autoConnect,
                                bool globalSoak,
                                bool globalEq,
                                int channelCompPct,
@@ -25,6 +26,7 @@ SettingsDialog::SettingsDialog(int currentChannel,
 
     int comboIdx = (currentChannel == -1) ? 0 : (currentChannel + 1);
     ui->channelCombo->setCurrentIndex(comboIdx);
+    ui->chkAutoConnect->setChecked(autoConnect);
     ui->chkGlobalSoak->setChecked(globalSoak);
     ui->chkGlobalPowerEq->setChecked(globalEq);
     ui->spinChannelComp->setValue(channelCompPct);
@@ -58,6 +60,11 @@ int SettingsDialog::selectedChannel() const
 {
     int idx = ui->channelCombo->currentIndex();
     return (idx == 0) ? -1 : (idx - 1);
+}
+
+bool SettingsDialog::isAutoConnect() const
+{
+    return ui->chkAutoConnect->isChecked();
 }
 
 bool SettingsDialog::isGlobalSoak() const

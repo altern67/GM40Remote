@@ -1,68 +1,87 @@
-# Hughes & Kettner GM40Remote — Linux
+# Hughes & Kettner GM40Remote — Linux (v0.10)
 
-A native Linux desktop control interface and preset library manager for the **Hughes & Kettner GrandMeister Deluxe 40** guitar amplifier, built with **C++ / Qt 6** and **ALSA MIDI**.
+A native, free and open-source Linux remote control and preset library manager for the **Hughes & Kettner GrandMeister Deluxe 40** guitar amplifier, written in **C++17 / Qt 6** with direct **ALSA MIDI** (`libasound`) communication.
+
+> *Inspired by the Windows application (GrandMeister Desktop Remote) created by **Frédéric Borry** and the official Hughes & Kettner iPad app.*
+
+---
 
 ## Features
 
-* **Real-Time Amp Control**: Bidirectional SysEx & MIDI Program Change synchronization (Gain, Volume, 3-Band EQ, Presence, Resonance, Reverb, Delay with Tap Tempo & BPM sync, Modulation, Boost, Noise Gate, FX Loop, Power Soak, Global Mute).
-* **Preset Management**:
-  * Browse, rename, compare and revert any of the 128 presets.
-  * Save active settings directly to disk or write them to the amplifier's internal flash memory.
-  * Automatic prompt when leaving an unsaved modified preset.
-* **Dual Library Editor & Live Inspectors**: Side-by-side `.gm40` bank organizer with color-coded parameter bar inspectors for both libraries, drag-and-drop, multi-select batch copy, slot swapping, and Auto-Audition on click.
-* **Library Creation Wizard**: Create a new `.gm40` library from scratch (128 clean templates), from an existing library, or from the factory bank, and open it directly in Inspector A or B.
-* **Centralized Working Folder**: Configurable default folder in Settings (`~/.config/GM40Remote/` by default) with automatic migration of configuration (`GM40Remote.conf`) and `.gm40` / `.gmp` files when changed.
-* **Full Backup & Restore**: One-click 128-preset dump from/to the amplifier and Factory Reset support.
-* **Global Settings & Custom Shortcuts**: Configurable MIDI channel (1–16 or OMNI), Global Power Soak / Global Power Amp EQ toggles, and customizable multi-key shortcuts.
-* **Single Preset Import/Export (`.gmp`)**: Export or import individual presets with overwrite confirmation.
-* **Synchronized Disk & Amp Workflow**: Unified Save / Save As actions that keep your local `.gm40` library and amplifier flash memory in sync.
-* **24 Keyboard shortcuts**
+* **Native ALSA MIDI & SysEx Engine (`Gm40MidiController`):**
+  * Direct hardware MIDI connection via ALSA Sequencer (`snd_seq`) with **auto-connect on startup**, port auto-restoration, and dual status LEDs (**MIDI Port** & **Amp Sync**).
+  * Bidirectional real-time control of all 13 rotary knobs (with mouse-wheel fine adjustment), Channel selector (*Clean, Crunch, Lead, Ultra*), switches (*Boost, Noise Gate, FX Loop, Reverb, Delay, Modulation, Global Mute*), and Power Soak (*No Speaker, 1W, 5W, 20W, 40W*).
+  * Built-in MIDI echo filtering, XOR checksum verification, SysEx buffer overflow protection, and unsaved-changes guard on exit.
+* **Smart Channel Switching & Tempo Sync:**
+  * Configurable **Gain/Volume Compensation** (default `50%`) when switching between *Clean/Crunch* and *Lead/Ultra* channels in the app, preserving EQ and FX settings without sudden volume jumps.
+  * **Tap Tempo & Exact BPM Sync** (`44–1176 BPM`) synchronized with Delay Time (`51–1360 ms`).
+* **Fast Full-Bank Backup & ACK-Verified Restore:**
+  * Single-block **4108-byte SysEx dump** to back up all 128 presets from the amplifier in less than a second.
+  * **ACK-synchronized (`0x4F`)** upload with retry protection and live `X/128` progress indicator when writing libraries or performing a Factory Reset.
+* **Dual-Bank Library Editor (`LibraryEditorDialog`):**
+  * Side-by-side `.gm40` bank organizer (**Library A** active + **Library B** secondary) with live color-coded bar inspectors.
+  * Multi-select drag-and-drop (internal reordering `1–128` and cross-bank copying), batch **Move Up / Down**, batch **Auto-Numbered Rename**, slot swapping, live **Audition / Auto-Audition** on the amp, single preset `.gmp` import/export, and a **Create New Library** wizard.
+* **Atomic Storage (`Gm40Storage`), Protocol Docs & Unit Tests:**
+  * Crash-safe atomic file writes via `QSaveFile` for `.gm40` banks and `.gmp` single presets.
+  * Full reverse-engineered protocol specification documented in [`PROTOCOL.md`](PROTOCOL.md).
+  * Automated **Qt Test** suite in `tests/` + GitHub Actions CI workflow.
 
-## Download (AppImage)
+---
 
-No compilation required! You can download the standalone Linux x86_64 AppImage directly from the https://github.com/altern67/GM40Remote/releases
+## Quick Start (Standalone AppImage)
+
+Download the latest **`GM40Remote-0.10-x86_64.AppImage`** from the [Releases](https://github.com) page:
 
 ```bash
-wget https://github.com/altern67/GM40Remote/releases/download/v0.9/GM40Remote-0.9-x86_64.AppImage
-chmod +x GM40Remote-0.9-x86_64.AppImage
-./GM40Remote-0.9-x86_64.AppImage
+chmod +x GM40Remote-0.10-x86_64.AppImage
+./GM40Remote-0.10-x86_64.AppImage
 ```
 
-## Build from source
+---
 
-To build from source on Linux, you need a C++17 compiler, **Qt 6** (`Core`, `Gui`, `Widgets`), and **ALSA** development libraries:
+## Building from Source
 
-### Debian / Ubuntu / Linux Mint
-```bash
-sudo apt update
-sudo apt install build-essential qt6-base-dev qt6-declarative-dev libasound2-dev
-```
+### Dependencies
+* **Debian / Ubuntu / Linux Mint:**
+  ```bash
+  sudo apt install build-essential qt6-base-dev qt6-declarative-dev libasound2-dev libgl1-mesa-dev
+  ```
+* **Fedora:**
+  ```bash
+  sudo dnf install gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel alsa-lib-devel mesa-libGL-devel
+  ```
+* **Arch / CachyOS:**
+  ```bash
+  sudo pacman -S base-devel qt6-base qt6-declarative alsa-lib
+  ```
 
-### Fedora
-```bash
-sudo dnf install gcc-c++ make qt6-qtbase-devel qt6-qtdeclarative-devel alsa-lib-devel
-```
-
-### Arch Linux / Manjaro
-```bash
-sudo pacman -S base-devel qt6-base qt6-declarative alsa-lib
-```
-
-## Build & Run
-
+### Compile Application & Run Unit Tests
 ```bash
 git clone https://github.com/altern67/GM40Remote.git
 cd GM40Remote
-qmake6
-make -j4
-./GM40_Remote
+
+# Build GM40Remote
+mkdir -p build && cd build
+qmake6 ../GM40_Remote.pro
+make -j\$(nproc)
+./GM40Remote
+
+# Run QtTest suite
+cd ../tests
+qmake6 GM40_Tests.pro
+make -j\$(nproc)
+./GM40_Tests
 ```
 
 *(Note: On first launch, configuration (`GM40Remote.conf`) and factory bank files (`factory.gm40`) are automatically initialized in `~/.config/GM40Remote/`. You can change and migrate this folder at any time via **Settings**).*
 
+---
+
 ## Author & License
 
 * **Author**: altern67 ([altern67@yahoo.com](mailto:altern67@yahoo.com))
+* **License:** [GNU General Public License v3.0 (GPLv3)](LICENSE)
+* *Disclaimer: This is an independent, unofficial community project and is not affiliated with or endorsed by Hughes & Kettner.*
 * **Credits**: Inspired by the original Windows version (*GrandMeister Desktop Remote*) created by **Frédéric Borry**.
-* **License**: GNU General Public License v3.0 (GPLv3)
+
 

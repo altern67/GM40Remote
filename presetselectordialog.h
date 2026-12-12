@@ -3,7 +3,7 @@
 
 #include <QDialog>
 #include <QStringList>
-#include "mainwindow.h"
+#include "presetdata.h"
 
 namespace Ui { class PresetSelectorDialog; }
 
