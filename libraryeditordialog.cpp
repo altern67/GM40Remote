@@ -444,22 +444,28 @@ void LibraryEditorDialog::onOpenFile(bool isLeft)
     if (file.isEmpty()) return;
 
     auto &targetVec = isLeft ? m_leftPresets : m_rightPresets;
-    if (Gm40Storage::loadLibrary(file, targetVec)) {
-        if (isLeft) {
-            m_leftPath = file;
-            markModified(true, false);
-            ui->lblLeftPath->setToolTip(file);
-            refreshList(ui->listLeft, m_leftPresets, ui->searchLeft);
-            if (ui->listLeft->count() > 0) ui->listLeft->setCurrentRow(0);
-        } else {
-            m_rightPath = file;
-            markModified(false, false);
-            ui->lblRightPath->setToolTip(file);
-            refreshList(ui->listRight, m_rightPresets, ui->searchRight);
-            if (ui->listRight->count() > 0) ui->listRight->setCurrentRow(0);
-        }
+    if (!Gm40Storage::loadLibrary(file, targetVec)) {
+        QMessageBox::warning(this, "Invalid Library File",
+                             QString("Unable to load '%1'.\nThe file must contain 128 valid presets.")
+                                 .arg(QFileInfo(file).fileName()));
+        return;
+    }
+
+    if (isLeft) {
+        m_leftPath = file;
+        markModified(true, false);
+        ui->lblLeftPath->setToolTip(file);
+        refreshList(ui->listLeft, m_leftPresets, ui->searchLeft);
+        if (ui->listLeft->count() > 0) ui->listLeft->setCurrentRow(0);
+    } else {
+        m_rightPath = file;
+        markModified(false, false);
+        ui->lblRightPath->setToolTip(file);
+        refreshList(ui->listRight, m_rightPresets, ui->searchRight);
+        if (ui->listRight->count() > 0) ui->listRight->setCurrentRow(0);
     }
 }
+
 
 void LibraryEditorDialog::onSaveFile(bool isLeft)
 {

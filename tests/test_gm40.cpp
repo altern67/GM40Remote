@@ -1,17 +1,102 @@
 #include <QtTest>
 #include <QTemporaryDir>
 #include <QFile>
+#include <QSignalSpy>
 
 #include "presetdata.h"
 #include "gm40storage.h"
 #include "gm40midicontroller.h"
+
+class VirtualGm40Amp : public QObject
+{
+    Q_OBJECT
+public:
+    snd_seq_t *seq = nullptr;
+    int portId = -1;
+    QString portAddress;
+    QTimer pollTimer;
+    int receivedPresetsCount = 0;
+
+    explicit VirtualGm40Amp(QObject *parent = nullptr) : QObject(parent)
+    {
+        if (snd_seq_open(&seq, "default", SND_SEQ_OPEN_DUPLEX, SND_SEQ_NONBLOCK) >= 0) {
+            snd_seq_set_client_name(seq, "Virtual GM40 Amp");
+            portId = snd_seq_create_simple_port(seq, "Amp MIDI",
+                                                SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_SUBS_WRITE |
+                                                    SND_SEQ_PORT_CAP_READ  | SND_SEQ_PORT_CAP_SUBS_READ,
+                                                SND_SEQ_PORT_TYPE_APPLICATION);
+            if (portId >= 0) {
+                portAddress = QString("%1:%2").arg(snd_seq_client_id(seq)).arg(portId);
+                connect(&pollTimer, &QTimer::timeout, this, &VirtualGm40Amp::processAlsaEvents);
+                pollTimer.start(5);
+            }
+        }
+    }
+
+    ~VirtualGm40Amp() override
+    {
+        pollTimer.stop();
+        if (seq) snd_seq_close(seq);
+    }
+
+    void sendSysEx(const QByteArray &frame)
+    {
+        if (!seq || portId < 0) return;
+        snd_seq_event_t ev;
+        snd_seq_ev_clear(&ev);
+        snd_seq_ev_set_source(&ev, portId);
+        snd_seq_ev_set_subs(&ev);
+        snd_seq_ev_set_direct(&ev);
+        snd_seq_ev_set_sysex(&ev, static_cast<size_t>(frame.size()),
+                             const_cast<char*>(frame.constData()));
+        snd_seq_event_output(seq, &ev);
+        snd_seq_drain_output(seq);
+    }
+
+private slots:
+    void processAlsaEvents()
+    {
+        if (!seq) return;
+        snd_seq_event_t *ev = nullptr;
+        while (snd_seq_event_input(seq, &ev) >= 0) {
+            if (!ev) break;
+            if (ev->type == SND_SEQ_EVENT_SYSEX && ev->data.ext.len >= 12) {
+                const auto *d = static_cast<const unsigned char*>(ev->data.ext.ptr);
+                unsigned char cmd = d[9];
+
+                if (cmd == 0x10) {
+                    // Répond avec Config Système (0x50)
+                    QByteArray cfg = QByteArray::fromHex("F00020440010000A0050030000F7");
+                    cfg[12] = char(Gm40MidiController::computeChecksum(
+                        reinterpret_cast<const unsigned char*>(cfg.constData()), 4, 11));
+                    sendSysEx(cfg);
+                } else if (cmd == 0x01) {
+                    // Répond avec Dump complet 128 presets (0x41, 4108 octets)
+                    QByteArray dump(4108, 0x00);
+                    dump[0] = char(0xF0); dump[1] = char(0x00); dump[2] = char(0x20); dump[3] = char(0x44);
+                    dump[5] = char(0x10); dump[7] = char(0x0A); dump[9] = char(0x41);
+                    dump[10] = char(1); dump[11] = char(42); // Preset #1 Gain = 170
+                    dump[4106] = char(Gm40MidiController::computeChecksum(
+                        reinterpret_cast<const unsigned char*>(dump.constData()), 4, 4105));
+                    dump[4107] = char(0xF7);
+                    sendSysEx(dump);
+                } else if (cmd == 0x40 && ev->data.ext.len == 47 && d[10] == 0x00) {
+                    // Écriture d'un preset en mémoire flash -> répond ACK (0x4F 0x7F)
+                    receivedPresetsCount++;
+                    QByteArray ack = QByteArray::fromHex("F00020440010000A004F7FF7");
+                    sendSysEx(ack);
+                }
+            }
+            snd_seq_free_event(ev);
+        }
+    }
+};
 
 class TestGm40 : public QObject
 {
     Q_OBJECT
 
 private:
-    // Helper de référence pour le calcul du checksum XOR Hughes & Kettner
     static unsigned char computeHkChecksum(const QByteArray &frame, int startIdx, int endIdx)
     {
         unsigned char xorSum = 0x14;
@@ -27,14 +112,12 @@ private slots:
         PresetData p;
         QVERIFY(p.isEmptyDefault());
 
-        // Canaux (0, 42, 84, 126 -> 0..3)
         p.channelType = 0;   QCOMPARE(p.channelIndex(), 0);
         p.channelType = 42;  QCOMPARE(p.channelIndex(), 1);
         p.channelType = 84;  QCOMPARE(p.channelIndex(), 2);
         p.channelType = 126; QCOMPARE(p.channelIndex(), 3);
         QVERIFY(!p.isEmptyDefault());
 
-        // Modulation (Type 0..3 + Rate 0..63, cas limite 255)
         p.setModulation(2, 45);
         QCOMPARE(p.modulationTypeIndex(), 2);
         QCOMPARE(p.modulationRate(), 45);
@@ -44,19 +127,17 @@ private slots:
         QCOMPARE(p.modulationTypeIndex(), 3);
         QCOMPARE(p.modulationRate(), 63);
 
-        // Power Soak (0, 32, 64, 96, 124 -> 0..4)
         p.powerSoak = 0;   QCOMPARE(p.powerSoakIndex(), 0);
         p.powerSoak = 32;  QCOMPARE(p.powerSoakIndex(), 1);
         p.powerSoak = 64;  QCOMPARE(p.powerSoakIndex(), 2);
         p.powerSoak = 96;  QCOMPARE(p.powerSoakIndex(), 3);
         p.powerSoak = 124; QCOMPARE(p.powerSoakIndex(), 4);
 
-        // Conversion Delay ms <-> Graph (51 ms .. 1360 ms)
         QCOMPARE(graphToDelayMs(0), 51);
         QCOMPARE(graphToDelayMs(254), 1360);
         int graph = delayMsToGraph(500);
         int roundTripMs = graphToDelayMs(graph);
-        QVERIFY(std::abs(roundTripMs - 500) <= 11); // Précision d'un pas MIDI (10.3 ms)
+        QVERIFY(std::abs(roundTripMs - 500) <= 11);
     }
 
     void testSinglePresetStorageGmp()
@@ -90,7 +171,7 @@ private slots:
         QVERIFY(Gm40Storage::saveSinglePreset(gmpPath, original));
 
         PresetData loaded;
-        loaded.number = 99; // Le numéro de slot ne doit pas être écrasé par un .gmp
+        loaded.number = 99;
         QVERIFY(Gm40Storage::loadSinglePreset(gmpPath, loaded));
 
         QCOMPARE(loaded.number, 99);
@@ -145,32 +226,26 @@ private slots:
 
     void testSysExChecksumsAndEncoding()
     {
-        // 1. Trame Paramètre unique (15 octets) : Channel -> Ultra (param 31 = 0x1F, val 126 = 0x00 0x7E)
-        // Log matériel vérifié : F0 00 20 44 00 10 00 09 00 04 1F 00 7E 68 F7
         QByteArray paramFrame = QByteArray::fromHex("F00020440010000900041F007E00F7");
         unsigned char csParam = computeHkChecksum(paramFrame, 4, 12);
         QCOMPARE(csParam, static_cast<unsigned char>(0x68));
 
-        // 2. Trame Requête Config Système (0x10) : F0 00 20 44 00 10 00 09 00 10 1D F7
         QByteArray reqConfig = QByteArray::fromHex("F000204400100009001000F7");
         QCOMPARE(computeHkChecksum(reqConfig, 4, 9), static_cast<unsigned char>(0x1D));
 
-        // 3. Trame Requête Edit Buffer (0x00) : F0 00 20 44 00 10 00 09 00 00 7F 7F 00 0D F7
         QByteArray reqEdit = QByteArray::fromHex("F00020440010000900007F7F0000F7");
         QCOMPARE(computeHkChecksum(reqEdit, 4, 12), static_cast<unsigned char>(0x0D));
 
-        // 4. Trame Requête All Presets Dump (0x01) : F0 00 20 44 00 10 00 09 00 01 0C F7
         QByteArray reqAll = QByteArray::fromHex("F000204400100009000100F7");
         QCOMPARE(computeHkChecksum(reqAll, 4, 9), static_cast<unsigned char>(0x0C));
 
-        // 5. Encodage 14-bit MSB/LSB (valeur 200 -> MSB = 1, LSB = 72)
         int val = 200;
         int msb = (val >> 7) & 0x7F;
         int lsb = val & 0x7F;
         QCOMPARE(msb, 1);
         QCOMPARE(lsb, 72);
         QCOMPARE((msb * 128) + lsb, 200);
-        // 6. Vérification directe de Gm40MidiController::verifySysExChecksum (valide vs corrompu)
+
         QByteArray validLog = QByteArray::fromHex("F00020440010000A000439002615F7");
         QVERIFY(Gm40MidiController::verifySysExChecksum(
             reinterpret_cast<const unsigned char*>(validLog.constData()), validLog.size()));
@@ -179,12 +254,12 @@ private slots:
         QVERIFY(!Gm40MidiController::verifySysExChecksum(
             reinterpret_cast<const unsigned char*>(corruptedLog.constData()), corruptedLog.size()));
     }
+
     void testCorruptedAndTruncatedFiles()
     {
         QTemporaryDir tempDir;
         QVERIFY(tempDir.isValid());
 
-        // 1. Fichier .gm40 vide -> doit être rejeté
         QString emptyPath = tempDir.filePath("empty.gm40");
         QFile emptyFile(emptyPath);
         QVERIFY(emptyFile.open(QIODevice::WriteOnly));
@@ -193,7 +268,6 @@ private slots:
         QVector<PresetData> bank;
         QVERIFY(!Gm40Storage::loadLibrary(emptyPath, bank));
 
-        // 2. Fichier .gm40 tronqué (seulement 10 presets au lieu de 128) -> doit être rejeté
         QString truncPath = tempDir.filePath("truncated.gm40");
         QFile truncFile(truncPath);
         QVERIFY(truncFile.open(QIODevice::WriteOnly | QIODevice::Text));
@@ -206,7 +280,6 @@ private slots:
         truncFile.close();
         QVERIFY(!Gm40Storage::loadLibrary(truncPath, bank));
 
-        // 3. Fichier .gmp corrompu -> ne doit pas écraser le preset existant
         QString badGmpPath = tempDir.filePath("corrupt.gmp");
         QFile badGmp(badGmpPath);
         QVERIFY(badGmp.open(QIODevice::WriteOnly | QIODevice::Text));
@@ -222,16 +295,15 @@ private slots:
 
     void testMalformedSysExFrames()
     {
-        // Trame trop courte (< 13 octets et pas un ACK)
         QByteArray tooShort = QByteArray::fromHex("F00020440010F7");
         QVERIFY(!Gm40MidiController::verifySysExChecksum(
             reinterpret_cast<const unsigned char*>(tooShort.constData()), tooShort.size()));
 
-        // Trame ACK valide (12 octets, commandType 0x4F)
         QByteArray validAck = QByteArray::fromHex("F00020440010000A004F7FF7");
         QVERIFY(Gm40MidiController::verifySysExChecksum(
             reinterpret_cast<const unsigned char*>(validAck.constData()), validAck.size()));
     }
+
     void testSimulatedMidiAckNakAndDump()
     {
         Gm40MidiController midi;
@@ -242,15 +314,13 @@ private slots:
         QSignalSpy spyRestoreFail(&midi, &Gm40MidiController::fullRestoreFailed);
         QSignalSpy spyBackupDone(&midi, &Gm40MidiController::fullBackupCompleted);
 
-        // 1. Simulation réception paramètre Volume -> 38 (trame réelle GM40)
         QByteArray volFrame = QByteArray::fromHex("F00020440010000A000439002615F7");
         midi.processIncomingSysEx(volFrame);
         QCOMPARE(spySync.count(), 1);
         QCOMPARE(spyParam.count(), 1);
-        QCOMPARE(spyParam.at(0).at(0).toInt(), 57); // Param 0x39 = 57 (Volume)
+        QCOMPARE(spyParam.at(0).at(0).toInt(), 57);
         QCOMPARE(spyParam.at(0).at(1).toInt(), 38);
 
-        // 2. Simulation Restore complet 128 presets avec 128 ACK (0x7F) -> jamais 129/128
         QVector<PresetData> bank(128);
         midi.forceRestoreStartForTest(bank);
         QCOMPARE(spyProgress.count(), 1);
@@ -265,7 +335,6 @@ private slots:
         QCOMPARE(spyProgress.last().at(1).toInt(), 128);
         QCOMPARE(spyRestoreDone.count(), 1);
 
-        // 3. Simulation NAK répétés (4 NAK consécutifs -> arrêt propre après 3 retries)
         midi.forceRestoreStartForTest(bank);
         QByteArray nakFrame = QByteArray::fromHex("F00020440010000A004F00F7");
         for (int attempt = 0; attempt < 4; ++attempt) {
@@ -274,7 +343,6 @@ private slots:
         QCOMPARE(spyRestoreFail.count(), 1);
         QVERIFY(spyRestoreFail.at(0).at(0).toString().contains("Preset #1"));
 
-        // 4. Simulation Dump complet 4108 octets valide
         QByteArray fullDump(4108, 0x00);
         fullDump[0] = char(0xF0);
         fullDump[1] = char(0x00);
@@ -283,7 +351,6 @@ private slots:
         fullDump[5] = char(0x10);
         fullDump[7] = char(0x0A);
         fullDump[9] = char(0x41);
-        // Preset #1 : Gain = 200 (MSB=1, LSB=72)
         fullDump[10] = char(1);
         fullDump[11] = char(72);
         fullDump[4106] = char(Gm40MidiController::computeChecksum(
@@ -295,6 +362,38 @@ private slots:
         QVector<PresetData> receivedBank = spyBackupDone.at(0).at(0).value<QVector<PresetData>>();
         QCOMPARE(receivedBank.size(), 128);
         QCOMPARE(receivedBank[0].gain, 200);
+    }
+
+    void testRealAlsaVirtualAmpLoopback()
+    {
+        VirtualGm40Amp virtualAmp;
+        if (virtualAmp.portAddress.isEmpty()) {
+            QSKIP("ALSA sequencer not available in this environment");
+        }
+
+        Gm40MidiController controller;
+        QSignalSpy spyConnected(&controller, &Gm40MidiController::connectionStateChanged);
+        QSignalSpy spySynced(&controller, &Gm40MidiController::ampSynced);
+        QSignalSpy spyBackup(&controller, &Gm40MidiController::fullBackupCompleted);
+        QSignalSpy spyRestore(&controller, &Gm40MidiController::fullRestoreCompleted);
+
+        QVERIFY(controller.connectPorts(virtualAmp.portAddress, virtualAmp.portAddress));
+        QCOMPARE(spyConnected.count(), 1);
+
+        controller.requestAmpState();
+        QVERIFY(spySynced.wait(1000));
+
+        controller.startFullBackup(false);
+        QVERIFY(spyBackup.wait(2000));
+        QVector<PresetData> dumped = spyBackup.at(0).at(0).value<QVector<PresetData>>();
+        QCOMPARE(dumped.size(), 128);
+        QCOMPARE(dumped[0].gain, 170);
+
+        controller.startFullRestore(dumped);
+        QVERIFY(spyRestore.wait(5000));
+        QCOMPARE(virtualAmp.receivedPresetsCount, 128);
+
+        controller.disconnectPorts();
     }
 };
 

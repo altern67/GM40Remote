@@ -1040,7 +1040,13 @@ void MainWindow::initDefaultPresets()
 
 void MainWindow::loadGm40File(const QString &filePath)
 {
-    if (!Gm40Storage::loadLibrary(filePath, m_originalPresets)) return;
+    if (!Gm40Storage::loadLibrary(filePath, m_originalPresets)) {
+        QMessageBox::warning(this, "Invalid Library File",
+                             QString("Unable to load library file:\n%1\n\n"
+                                     "The file is either unreadable, corrupted, or does not contain all 128 valid presets.")
+                                 .arg(filePath));
+        return;
+    }
 
     m_workingPresets = m_originalPresets;
     m_currentLibraryPath = filePath;

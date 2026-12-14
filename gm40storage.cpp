@@ -28,58 +28,58 @@ bool Gm40Storage::loadLibrary(const QString &filePath, QVector<PresetData> &pres
 
     QVector<PresetData> tempPresets(128);
     QVector<bool> slotLoaded(128, false);
-    for (int i = 0; i < 128; ++i) {
-        tempPresets[i].number = i + 1;
-        tempPresets[i].name = QString("Preset %1").arg(i + 1);
-    }
 
     QTextStream in(&file);
     PresetData current;
     int currentIdx = -1;
+    bool inPresetBlock = false;
     bool hasNumberField = false;
+    int validFieldCount = 0;
+
+    auto commitCurrentBlock = [&]() -> bool {
+        if (!inPresetBlock) return true;
+        if (!hasNumberField || currentIdx < 0 || currentIdx >= 128) return false;
+        if (slotLoaded[currentIdx]) return false; // Doublon détecté
+        if (validFieldCount < 4) return false;    // Bloc incomplet (au moins number + name + gain/volume...)
+        tempPresets[currentIdx] = current;
+        slotLoaded[currentIdx] = true;
+        return true;
+    };
 
     while (!in.atEnd()) {
         QString line = in.readLine().trimmed();
-        if (line.isEmpty()) continue;
+        if (line.isEmpty() || line.startsWith(';') || line.startsWith('#')) continue;
 
         if (line == "[preset]") {
-            if (hasNumberField && currentIdx >= 0 && currentIdx < 128) {
-                tempPresets[currentIdx] = current;
-                slotLoaded[currentIdx] = true;
-            }
+            if (!commitCurrentBlock()) return false;
             current = PresetData();
             currentIdx = -1;
+            inPresetBlock = true;
             hasNumberField = false;
-        } else if (line.contains('=')) {
+            validFieldCount = 0;
+        } else if (inPresetBlock && line.contains('=')) {
             int eqPos = line.indexOf('=');
             QString key = line.left(eqPos).trimmed();
             QString val = line.mid(eqPos + 1).trimmed();
-            if (key == "number") {
-                bool ok = false;
-                int num = val.toInt(&ok);
-                if (ok && num >= 1 && num <= 128) {
-                    current.number = num;
-                    currentIdx = num - 1;
-                    hasNumberField = true;
-                }
-            } else {
-                current.applyKeyValue(key, val);
+
+            if (!current.applyKeyValue(key, val)) {
+                return false; // Clé inconnue ou valeur hors limites
             }
+            validFieldCount++;
+            if (key == "number") {
+                if (hasNumberField) return false; // Double number= dans le même bloc
+                currentIdx = current.number - 1;
+                hasNumberField = true;
+            }
+        } else {
+            return false; // Ligne malformée hors section [preset]
         }
     }
 
-    if (hasNumberField && currentIdx >= 0 && currentIdx < 128) {
-        tempPresets[currentIdx] = current;
-        slotLoaded[currentIdx] = true;
-    }
+    if (!commitCurrentBlock()) return false;
 
-    // Vérifie que les 128 slots sont bien présents dans le fichier (rejette les fichiers vides ou tronqués)
-    int validCount = 0;
     for (int i = 0; i < 128; ++i) {
-        if (slotLoaded[i]) validCount++;
-    }
-    if (validCount != 128) {
-        return false;
+        if (!slotLoaded[i]) return false;
     }
 
     presets = tempPresets;
@@ -112,24 +112,38 @@ bool Gm40Storage::loadSinglePreset(const QString &filePath, PresetData &preset)
 
     PresetData temp = preset;
     int validKeys = 0;
+    bool hasPresetHeader = false;
+    bool hasName = false;
+    bool hasGain = false;
+    bool hasVolume = false;
 
     QTextStream in(&file);
     while (!in.atEnd()) {
         QString line = in.readLine().trimmed();
-        if (line.isEmpty() || line == "[preset]") continue;
-        if (line.contains('=')) {
-            int eqPos = line.indexOf('=');
-            QString key = line.left(eqPos).trimmed();
-            QString val = line.mid(eqPos + 1).trimmed();
-            if (key != "number") {
-                temp.applyKeyValue(key, val);
-                validKeys++;
-            }
+        if (line.isEmpty() || line.startsWith(';') || line.startsWith('#')) continue;
+
+        if (line == "[preset]") {
+            if (hasPresetHeader) return false; // Un fichier .gmp ne doit contenir qu'un seul preset
+            hasPresetHeader = true;
+            continue;
         }
+
+        if (!hasPresetHeader || !line.contains('=')) return false;
+
+        int eqPos = line.indexOf('=');
+        QString key = line.left(eqPos).trimmed();
+        QString val = line.mid(eqPos + 1).trimmed();
+
+        if (key == "number") continue;
+        if (!temp.applyKeyValue(key, val)) return false; // Clé inconnue ou valeur hors limites
+
+        validKeys++;
+        if (key == "name")   hasName = true;
+        if (key == "gain")   hasGain = true;
+        if (key == "volume") hasVolume = true;
     }
 
-    // Rejette un fichier vide ou ne contenant aucune clé valide
-    if (validKeys < 3) {
+    if (!hasPresetHeader || !hasName || !hasGain || !hasVolume || validKeys < 4) {
         return false;
     }
 

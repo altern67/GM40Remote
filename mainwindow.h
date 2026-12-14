@@ -27,7 +27,6 @@
 #include <QStringList>
 #include <functional>
 #include <algorithm>
-//#include <cmath>
 #include <QElapsedTimer>
 #include <QStyleOption>
 #include <QButtonGroup>

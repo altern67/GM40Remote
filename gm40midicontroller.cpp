@@ -230,7 +230,7 @@ void Gm40MidiController::sendRawSysEx(const unsigned char *bytes, size_t size)
     snd_seq_ev_set_sysex(&ev, size, const_cast<unsigned char*>(bytes));
 
     int errOut = snd_seq_event_output(m_seq, &ev);
-    if (errOut < 0) {
+    if (errOut < 0 && errOut != -EAGAIN) {
         emit logMessage(QString("<font color='#ff4d4d'>❌ ALSA MIDI output error: %1</font>")
                             .arg(QString::fromLocal8Bit(snd_strerror(errOut))));
         disconnectPorts();
@@ -238,7 +238,7 @@ void Gm40MidiController::sendRawSysEx(const unsigned char *bytes, size_t size)
     }
 
     int errDrain = snd_seq_drain_output(m_seq);
-    if (errDrain < 0) {
+    if (errDrain < 0 && errDrain != -EAGAIN) {
         emit logMessage(QString("<font color='#ff4d4d'>❌ ALSA MIDI drain error (device disconnected?): %1</font>")
                             .arg(QString::fromLocal8Bit(snd_strerror(errDrain))));
         disconnectPorts();
@@ -308,8 +308,15 @@ void Gm40MidiController::sendProgramChange(int program)
     snd_seq_ev_set_subs(&ev);
     snd_seq_ev_set_direct(&ev);
     snd_seq_ev_set_pgmchange(&ev, outChannel, program);
-    snd_seq_event_output(m_seq, &ev);
-    snd_seq_drain_output(m_seq);
+
+    int errOut = snd_seq_event_output(m_seq, &ev);
+    int errDrain = (errOut >= 0) ? snd_seq_drain_output(m_seq) : errOut;
+    if (errDrain < 0 && errDrain != -EAGAIN) {
+        emit logMessage(QString("<font color='#ff4d4d'>❌ ALSA MIDI Program Change error: %1</font>")
+                            .arg(QString::fromLocal8Bit(snd_strerror(errDrain))));
+        disconnectPorts();
+        return;
+    }
 
     QString chLog = (m_midiChannel == -1) ? "OMNI (Ch.1)" : QString("Ch.%1").arg(m_midiChannel + 1);
     emit logMessage(QString("<font color='#ff4d4d'>📤 [TX %1] Program Change -> %2</font>")
@@ -320,6 +327,8 @@ void Gm40MidiController::sendProgramChange(int program)
 void Gm40MidiController::sendSystemConfig(bool globalSoak, bool globalEq, int mutesByte)
 {
     if (!m_seq) return;
+    flushPendingParameter();
+
     m_globalPowerSoak = globalSoak;
     m_globalPowerEq = globalEq;
 
@@ -418,7 +427,8 @@ void Gm40MidiController::sendPreset(int slotIndex, const PresetData &p, const Pr
 
 void Gm40MidiController::requestAmpState()
 {
-    if (!m_seq) return;
+    if (!m_seq || isBusy()) return;
+    flushPendingParameter();
 
     const unsigned char reqConfig[] = {
         0xF0, 0x00, 0x20, 0x44, 0x00, 0x10, 0x00, 0x09, 0x00, 0x10, 0x1D, 0xF7
@@ -436,9 +446,10 @@ void Gm40MidiController::requestAmpState()
     emit logMessage("<font color='#45e28a'>🔄 Sync request sent (Config 0x10 + Edit Buffer 0x00)...</font>");
 }
 
+
 void Gm40MidiController::startFullBackup(bool askFilePath)
 {
-    if (!m_seq) return;
+    if (!m_seq || isBusy()) return;
     flushPendingParameter();
 
     m_isBackingUp = true;
@@ -458,7 +469,7 @@ void Gm40MidiController::startFullBackup(bool askFilePath)
 
 void Gm40MidiController::startFullRestore(const PresetList &presets)
 {
-    if (!m_seq || presets.size() < 128) return;
+    if (!m_seq || isBusy() || presets.size() < 128) return;
     flushPendingParameter();
 
     m_restoreQueue = presets;
@@ -498,7 +509,10 @@ void Gm40MidiController::processIncomingSysEx(const QByteArray &frame)
     if (!m_isAmpSynced) {
         m_isAmpSynced = true;
         m_ampPollTimer.stop();
-        QTimer::singleShot(100, this, &Gm40MidiController::requestAmpState);
+        // Ne relance requestAmpState() que si cette première réponse n'est pas déjà un dump d'état (0x40 ou 0x50)
+        if (len != 47 && data[9] != 0x50 && !m_isBackingUp && !m_isRestoring) {
+            QTimer::singleShot(100, this, &Gm40MidiController::requestAmpState);
+        }
     }
 
     // Filtre anti-écho par paramètre : ignore les retours retardés tant que le paramètre est en cours d'envoi (< 250 ms)

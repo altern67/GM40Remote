@@ -46,6 +46,8 @@ public:
     bool connectPorts(const QString &inPortId, const QString &outPortId);
     void disconnectPorts();
 
+    bool isBusy() const { return m_isBackingUp || m_isRestoring; }
+
     void sendParameter(int paramId, int value255);
     void sendProgramChange(int program);
     void sendSystemConfig(bool globalSoak, bool globalEq, int mutesByte);

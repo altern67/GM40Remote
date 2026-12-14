@@ -79,35 +79,46 @@ struct PresetData {
                && fxLoop == 0;
     }
 
-    void applyKeyValue(const QString &key, const QString &val) {
+    bool applyKeyValue(const QString &key, const QString &val) {
         if (key == "name") {
-            if (!val.isEmpty()) name = val;
-            return;
+            if (val.isEmpty() || val.size() > 64) return false;
+            name = val;
+            return true;
         }
         bool ok = false;
         int v = val.toInt(&ok);
-        if (!ok) return;
+        if (!ok) return false;
 
-        if (key == "number")             number        = std::clamp(v, 1, 128);
-        else if (key == "modIntensity")  modIntensity  = std::clamp(v, 0, 255);
-        else if (key == "powerSoak")     powerSoak     = std::clamp(v, 0, 255);
-        else if (key == "delayTime")     delayTime     = std::clamp(v, 0, 255);
-        else if (key == "channelType")   channelType   = std::clamp(v, 0, 255);
-        else if (key == "noiseGate")     noiseGate     = std::clamp(v, 0, 255);
-        else if (key == "channelBoost")  channelBoost  = std::clamp(v, 0, 255);
-        else if (key == "bass")          bass          = std::clamp(v, 0, 255);
-        else if (key == "mid")           mid           = std::clamp(v, 0, 255);
-        else if (key == "treble")        treble        = std::clamp(v, 0, 255);
-        else if (key == "modType")       modType       = std::clamp(v, 0, 255);
-        else if (key == "resonance")     resonance     = std::clamp(v, 0, 255);
-        else if (key == "presence")      presence      = std::clamp(v, 0, 255);
-        else if (key == "delayFeedback") delayFeedback = std::clamp(v, 0, 255);
-        else if (key == "volume")        volume        = std::clamp(v, 0, 255);
-        else if (key == "delayLevel")    delayLevel    = std::clamp(v, 0, 255);
-        else if (key == "gain")          gain          = std::clamp(v, 0, 255);
-        else if (key == "reverb")        reverb        = std::clamp(v, 0, 255);
-        else if (key == "fxLoop")        fxLoop        = std::clamp(v, 0, 255);
+        if (key == "number") {
+            if (v < 1 || v > 128) return false;
+            number = v;
+            return true;
+        }
+
+        if (v < 0 || v > 255) return false;
+
+        if (key == "modIntensity")       { modIntensity  = v; return true; }
+        if (key == "powerSoak")          { powerSoak     = v; return true; }
+        if (key == "delayTime")          { delayTime     = v; return true; }
+        if (key == "channelType")        { channelType   = v; return true; }
+        if (key == "noiseGate")          { noiseGate     = v; return true; }
+        if (key == "channelBoost")       { channelBoost  = v; return true; }
+        if (key == "bass")               { bass          = v; return true; }
+        if (key == "mid")                { mid           = v; return true; }
+        if (key == "treble")             { treble        = v; return true; }
+        if (key == "modType")            { modType       = v; return true; }
+        if (key == "resonance")          { resonance     = v; return true; }
+        if (key == "presence")           { presence      = v; return true; }
+        if (key == "delayFeedback")      { delayFeedback = v; return true; }
+        if (key == "volume")             { volume        = v; return true; }
+        if (key == "delayLevel")         { delayLevel    = v; return true; }
+        if (key == "gain")               { gain          = v; return true; }
+        if (key == "reverb")             { reverb        = v; return true; }
+        if (key == "fxLoop")             { fxLoop        = v; return true; }
+
+        return false;
     }
+
 
 
     QString toIniBlock(bool includeNumber, int slotNumber = 1) const {

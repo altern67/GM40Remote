@@ -31,6 +31,14 @@ QGroupBox {
     /* CRUCIAL : On force le composant parent à accepter le 14px pour ses titres */
     font-size: 14px; 
 }
+QToolTip {
+    background-color: #1e2430;
+    color: #e0e6ed;
+    border: 1px solid #168de0;
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+}
 
 /* --- STYLE DES TITRES (REVERB, DELAY...) --- */
 QGroupBox::title {
@@ -248,6 +256,9 @@ QGroupBox::title {
                    <height>40</height>
                   </size>
                  </property>
+                 <property name="toolTip">
+                  <string>Click to edit the current preset name (press Enter to confirm)</string>
+                 </property>
                  <property name="styleSheet">
                   <string notr="true">background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2a0404, stop:0.5 #4a0808, stop:1 #240303);
 color: #ff2a2a;
@@ -328,6 +339,9 @@ padding: 2px 6px;
                     <height>16777215</height>
                    </size>
                   </property>
+                  <property name="toolTip">
+                   <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Switch to previous preset (Shortcut: Num -)&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+                  </property>
                   <property name="text">
                    <string>−</string>
                   </property>
@@ -353,6 +367,9 @@ padding: 2px 6px;
                     <height>16777215</height>
                    </size>
                   </property>
+                  <property name="toolTip">
+                   <string>Open the 128-preset selector list (Shortcut: L)</string>
+                  </property>
                   <property name="text">
                    <string>Preset</string>
                   </property>
@@ -371,6 +388,9 @@ padding: 2px 6px;
                     <width>75</width>
                     <height>16777215</height>
                    </size>
+                  </property>
+                  <property name="toolTip">
+                   <string>Switch to next preset (Shortcut: Num +)</string>
                   </property>
                   <property name="text">
                    <string>+</string>
@@ -531,6 +551,9 @@ padding: 2px 8px;
                      <height>84</height>
                     </size>
                    </property>
+                   <property name="toolTip">
+                    <string>Reverb Mix Level (0–255) — Use mouse wheel for fine adjustment</string>
+                   </property>
                   </widget>
                  </item>
                  <item>
@@ -562,6 +585,9 @@ padding: 2px 8px;
                  </item>
                  <item alignment="Qt::AlignmentFlag::AlignBottom">
                   <widget class="QToolButton" name="btnReverbSwitch">
+                   <property name="toolTip">
+                    <string>Toggle Reverb On/Off (Shortcut: R)</string>
+                   </property>
                    <property name="styleSheet">
                     <string notr="true">QToolButton {
     border: none;
@@ -675,6 +701,9 @@ QToolButton:checked {
                  </item>
                  <item>
                   <widget class="QToolButton" name="btnFxLoop">
+                   <property name="toolTip">
+                    <string>Toggle Serial FX Loop On/Off (Shortcut: F)</string>
+                   </property>
                    <property name="styleSheet">
                     <string notr="true">QToolButton {
     border: none;
@@ -804,6 +833,9 @@ QToolButton:checked {
                      <height>84</height>
                     </size>
                    </property>
+                   <property name="toolTip">
+                    <string>Delay Mix Level (0–255) — Use mouse wheel for fine adjustment</string>
+                   </property>
                   </widget>
                  </item>
                  <item>
@@ -844,6 +876,9 @@ QToolButton:checked {
                      <height>84</height>
                     </size>
                    </property>
+                   <property name="toolTip">
+                    <string>Delay Feedback / Repeats (0–255) — Use mouse wheel for fine adjustment</string>
+                   </property>
                   </widget>
                  </item>
                  <item>
@@ -883,6 +918,9 @@ QToolButton:checked {
                      <width>84</width>
                      <height>84</height>
                     </size>
+                   </property>
+                   <property name="toolTip">
+                    <string>Delay Time (51–1360 ms) — Use mouse wheel for fine adjustment</string>
                    </property>
                   </widget>
                  </item>
@@ -928,6 +966,9 @@ QToolButton:checked {
                  </item>
                  <item>
                   <widget class="QSpinBox" name="bpmDisplay">
+                   <property name="toolTip">
+                    <string>Set Delay Time directly in BPM (44–1176)</string>
+                   </property>
                    <property name="styleSheet">
                     <string notr="true">QSpinBox {
     background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2a0404, stop:0.5 #4a0808, stop:1 #240303);
@@ -956,6 +997,9 @@ QToolButton:checked {
                  </item>
                  <item>
                   <widget class="QPushButton" name="btnTap">
+                   <property name="toolTip">
+                    <string>Click rhythmically to set Delay Time by tapping the tempo (Shortcut: T)</string>
+                   </property>
                    <property name="text">
                     <string>Tap Tempo</string>
                    </property>
@@ -990,6 +1034,9 @@ QToolButton:checked {
                      <width>36</width>
                      <height>36</height>
                     </size>
+                   </property>
+                   <property name="toolTip">
+                    <string>Toggle Delay effect On/Off (Shortcut: D)</string>
                    </property>
                    <property name="styleSheet">
                     <string notr="true">QToolButton {
@@ -1094,6 +1141,9 @@ QToolButton:checked {
                      <height>84</height>
                     </size>
                    </property>
+                   <property name="toolTip">
+                    <string>Modulation Speed / Rate (0–63) — Use mouse wheel for fine adjustment</string>
+                   </property>
                   </widget>
                  </item>
                  <item>
@@ -1133,6 +1183,9 @@ QToolButton:checked {
                      <width>84</width>
                      <height>84</height>
                     </size>
+                   </property>
+                   <property name="toolTip">
+                    <string>Modulation Depth / Intensity (0–255) — Use mouse wheel for fine adjustment</string>
                    </property>
                   </widget>
                  </item>
@@ -1186,6 +1239,9 @@ QToolButton:checked {
                      <height>160</height>
                     </size>
                    </property>
+                   <property name="toolTip">
+                    <string>Select Modulation Type: Chorus, Flanger, Phaser or Tremolo</string>
+                   </property>
                   </widget>
                  </item>
                 </layout>
@@ -1207,6 +1263,9 @@ QToolButton:checked {
                  </item>
                  <item alignment="Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignBottom">
                   <widget class="QToolButton" name="btnModSwitch">
+                   <property name="toolTip">
+                    <string>Toggle Modulation effect On/Off (Shortcut: O)</string>
+                   </property>
                    <property name="styleSheet">
                     <string notr="true">QToolButton {
     border: none;
@@ -1311,6 +1370,9 @@ QToolButton:checked {
                      <height>84</height>
                     </size>
                    </property>
+                   <property name="toolTip">
+                    <string>Power Amp Presence (0–255) — Use mouse wheel for fine adjustment</string>
+                   </property>
                   </widget>
                  </item>
                  <item>
@@ -1350,6 +1412,9 @@ QToolButton:checked {
                      <width>84</width>
                      <height>84</height>
                     </size>
+                   </property>
+                   <property name="toolTip">
+                    <string>Power Amp Resonance (0–255) — Use mouse wheel for fine adjustment</string>
                    </property>
                   </widget>
                  </item>
@@ -1422,6 +1487,9 @@ QToolButton:checked {
                  </item>
                  <item>
                   <widget class="QToolButton" name="btnNoiseGate">
+                   <property name="toolTip">
+                    <string>Toggle Noise Gate On/Off (Shortcut: G)</string>
+                   </property>
                    <property name="autoFillBackground">
                     <bool>false</bool>
                    </property>
@@ -1548,6 +1616,9 @@ QToolButton:checked {
                      <height>84</height>
                     </size>
                    </property>
+                   <property name="toolTip">
+                    <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Preamp Treble EQ (0–255) — Use mouse wheel for fine adjustment&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+                   </property>
                   </widget>
                  </item>
                  <item>
@@ -1588,6 +1659,9 @@ QToolButton:checked {
                      <height>84</height>
                     </size>
                    </property>
+                   <property name="toolTip">
+                    <string>Preamp Mid EQ (0–255) — Use mouse wheel for fine adjustment</string>
+                   </property>
                   </widget>
                  </item>
                  <item>
@@ -1627,6 +1701,9 @@ QToolButton:checked {
                      <width>84</width>
                      <height>84</height>
                     </size>
+                   </property>
+                   <property name="toolTip">
+                    <string>Preamp Bass EQ (0–255) — Use mouse wheel for fine adjustment</string>
                    </property>
                   </widget>
                  </item>
@@ -1698,6 +1775,9 @@ QToolButton:checked {
                      <height>84</height>
                     </size>
                    </property>
+                   <property name="toolTip">
+                    <string>Channel Master Volume (0–255) — Use mouse wheel for fine adjustment (Shortcuts: Down / Up)</string>
+                   </property>
                   </widget>
                  </item>
                  <item>
@@ -1737,6 +1817,9 @@ QToolButton:checked {
                      <width>84</width>
                      <height>84</height>
                     </size>
+                   </property>
+                   <property name="toolTip">
+                    <string>Preamp Gain (0–255) — Use mouse wheel for fine adjustment (Shortcuts: Left / Right)</string>
                    </property>
                   </widget>
                  </item>
@@ -1796,6 +1879,9 @@ QToolButton:checked {
                      <height>0</height>
                     </size>
                    </property>
+                   <property name="toolTip">
+                    <string>Select Preamp Channel: Clean, Crunch, Lead or Ultra (Shortcuts: 1, 2, 3, 4)</string>
+                   </property>
                   </widget>
                  </item>
                 </layout>
@@ -1817,6 +1903,9 @@ QToolButton:checked {
                  </item>
                  <item alignment="Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignBottom">
                   <widget class="QToolButton" name="btnBoost">
+                   <property name="toolTip">
+                    <string>Toggle Channel Boost On/Off (Shortcut: Space)</string>
+                   </property>
                    <property name="styleSheet">
                     <string notr="true">QToolButton {
    border: none;
@@ -1930,6 +2019,9 @@ QToolButton:checked {
                  </item>
                  <item>
                   <widget class="QToolButton" name="btnMute">
+                   <property name="toolTip">
+                    <string>Toggle Global Mute On/Off (Shortcut: M)</string>
+                   </property>
                    <property name="styleSheet">
                     <string notr="true">QToolButton {
     border: none;
@@ -2040,6 +2132,9 @@ QToolButton:checked {
                 <layout class="QVBoxLayout" name="soak0Container">
                  <item alignment="Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignBottom">
                   <widget class="QToolButton" name="btnSoakNoSp">
+                   <property name="toolTip">
+                    <string>Power Soak: Speaker Off / Silent Recording (Shortcut: P to cycle)</string>
+                   </property>
                    <property name="styleSheet">
                     <string notr="true">QToolButton { border: none; background-color: transparent; min-width: 36px; max-width: 36px; min-height: 36px; max-height: 36px; padding: 0px; border-image: url(:/img/led-button-yellow.png) 0 120 0 0; }
 QToolButton:hover { background-color: rgba(255, 255, 255, 0.05); border-radius: 18px; }
@@ -2078,6 +2173,9 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
                 <layout class="QVBoxLayout" name="soak1Container">
                  <item alignment="Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignBottom">
                   <widget class="QToolButton" name="btnSoak1W">
+                   <property name="toolTip">
+                    <string>Power Soak: 1 Watt mode (Shortcut: P to cycle)</string>
+                   </property>
                    <property name="styleSheet">
                     <string notr="true">QToolButton { border: none; background-color: transparent; min-width: 36px; max-width: 36px; min-height: 36px; max-height: 36px; padding: 0px; border-image: url(:/img/led-button-yellow.png) 0 120 0 0; }
 QToolButton:hover { background-color: rgba(255, 255, 255, 0.05); border-radius: 18px; }
@@ -2116,6 +2214,9 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
                 <layout class="QVBoxLayout" name="soak3Container">
                  <item alignment="Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignBottom">
                   <widget class="QToolButton" name="btnSoak5W">
+                   <property name="toolTip">
+                    <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Power Soak: 5 Watts mode (Shortcut: P to cycle)&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+                   </property>
                    <property name="styleSheet">
                     <string notr="true">QToolButton { border: none; background-color: transparent; min-width: 36px; max-width: 36px; min-height: 36px; max-height: 36px; padding: 0px; border-image: url(:/img/led-button-yellow.png) 0 120 0 0; }
 QToolButton:hover { background-color: rgba(255, 255, 255, 0.05); border-radius: 18px; }
@@ -2142,6 +2243,9 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
                 <layout class="QVBoxLayout" name="soak4Container">
                  <item alignment="Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignBottom">
                   <widget class="QToolButton" name="btnSoak20W">
+                   <property name="toolTip">
+                    <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Power Soak: 20 Watts mode (Shortcut: P to cycle)&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+                   </property>
                    <property name="styleSheet">
                     <string notr="true">QToolButton { border: none; background-color: transparent; min-width: 36px; max-width: 36px; min-height: 36px; max-height: 36px; padding: 0px; border-image: url(:/img/led-button-yellow.png) 0 120 0 0; }
 QToolButton:hover { background-color: rgba(255, 255, 255, 0.05); border-radius: 18px; }
@@ -2168,6 +2272,9 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
                 <layout class="QVBoxLayout" name="soak5Container">
                  <item alignment="Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignBottom">
                   <widget class="QToolButton" name="btnSoak40W">
+                   <property name="toolTip">
+                    <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Power Soak: Full 40 Watts mode (Shortcut: P to cycle)&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+                   </property>
                    <property name="styleSheet">
                     <string notr="true">QToolButton { border: none; background-color: transparent; min-width: 36px; max-width: 36px; min-height: 36px; max-height: 36px; padding: 0px; border-image: url(:/img/led-button-yellow.png) 0 120 0 0; }
 QToolButton:hover { background-color: rgba(255, 255, 255, 0.05); border-radius: 18px; }
@@ -2243,6 +2350,9 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
                    <height>0</height>
                   </size>
                  </property>
+                 <property name="toolTip">
+                  <string>Export the current preset to a standalone .gmp file</string>
+                 </property>
                  <property name="text">
                   <string>Export preset</string>
                  </property>
@@ -2255,6 +2365,9 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
                    <width>110</width>
                    <height>0</height>
                   </size>
+                 </property>
+                 <property name="toolTip">
+                  <string>Swap the current preset with another slot (1–128) on disk and amplifier</string>
                  </property>
                  <property name="text">
                   <string>Swap with slot</string>
@@ -2269,6 +2382,9 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
                    <height>0</height>
                   </size>
                  </property>
+                 <property name="toolTip">
+                  <string>Copy and save the current preset to another slot (1–128)</string>
+                 </property>
                  <property name="text">
                   <string>Save to slot nb</string>
                  </property>
@@ -2276,6 +2392,9 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
                </item>
                <item row="2" column="2">
                 <widget class="QPushButton" name="btnImport">
+                 <property name="toolTip">
+                  <string>Import a standalone .gmp preset file into the current slot</string>
+                 </property>
                  <property name="text">
                   <string>Import preset</string>
                  </property>
@@ -2288,6 +2407,9 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
                    <width>110</width>
                    <height>0</height>
                   </size>
+                 </property>
+                 <property name="toolTip">
+                  <string>Save changes to the active .gm40 library and write to amplifier memory (Shortcut: Ctrl+S)</string>
                  </property>
                  <property name="text">
                   <string>Save</string>
@@ -2307,6 +2429,9 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
                      <height>0</height>
                     </size>
                    </property>
+                   <property name="toolTip">
+                    <string>Discard unsaved changes and reload the original preset from disk (Shortcut: Ctrl+Z)</string>
+                   </property>
                    <property name="styleSheet">
                     <string notr="true"/>
                    </property>
@@ -2322,6 +2447,9 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
                      <width>120</width>
                      <height>0</height>
                     </size>
+                   </property>
+                   <property name="toolTip">
+                    <string>Toggle A/B comparison between your modified sound and the saved original (Shortcut: C)</string>
                    </property>
                    <property name="styleSheet">
                     <string notr="true"/>
@@ -2414,6 +2542,9 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
               <height>16777215</height>
              </size>
             </property>
+            <property name="toolTip">
+             <string>Open the Dual-Bank Library Editor to organize, drag &amp;amp; drop, and audition presets (Shortcut: E)</string>
+            </property>
             <property name="text">
              <string>Library editor</string>
             </property>
@@ -2455,6 +2586,9 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
               <height>16777215</height>
              </size>
             </property>
+            <property name="toolTip">
+             <string>Reset the active library and amplifier memory to original factory presets</string>
+            </property>
             <property name="text">
              <string>Factory reset</string>
             </property>
@@ -2473,6 +2607,9 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
               <width>230</width>
               <height>16777215</height>
              </size>
+            </property>
+            <property name="toolTip">
+             <string>Load a .gm40 library file from disk</string>
             </property>
             <property name="text">
              <string>Load Library file</string>
@@ -2594,6 +2731,9 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
               <height>30</height>
              </size>
             </property>
+            <property name="toolTip">
+             <string>Select the physical MIDI IN port connected to the amplifier's MIDI OUT</string>
+            </property>
            </widget>
           </item>
           <item>
@@ -2654,6 +2794,9 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
               <height>30</height>
              </size>
             </property>
+            <property name="toolTip">
+             <string>Select the physical MIDI OUT port connected to the amplifier's MIDI IN</string>
+            </property>
            </widget>
           </item>
           <item>
@@ -2679,6 +2822,9 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
               <width>96</width>
               <height>23</height>
              </size>
+            </property>
+            <property name="toolTip">
+             <string>Rescan available ALSA MIDI ports</string>
             </property>
             <property name="text">
              <string>Refresh Midi</string>
@@ -2709,6 +2855,9 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
               <height>23</height>
              </size>
             </property>
+            <property name="toolTip">
+             <string>Connect to the selected MIDI ports and synchronize with the amplifier</string>
+            </property>
             <property name="text">
              <string>Connect</string>
             </property>
@@ -2721,6 +2870,9 @@ QToolButton:checked { border-image: url(:/img/led-button-yellow.png) 0 0 0 120; 
               <width>96</width>
               <height>23</height>
              </size>
+            </property>
+            <property name="toolTip">
+             <string>Close the active ALSA MIDI connection</string>
             </property>
             <property name="text">
              <string>Disconnect</string>
