@@ -536,11 +536,21 @@ void LibraryEditorDialog::onCreateNewLibrary()
         }
     } else if (clicked == btnCopy) {
         QString srcFile = QFileDialog::getOpenFileName(this, "Select Library to Copy", Gm40Storage::defaultLibraryDir(), "GM40 Files (*.gm40)");
-        if (srcFile.isEmpty() || !Gm40Storage::loadLibrary(srcFile, newPresets)) return;
+        if (srcFile.isEmpty()) return;
+        if (!Gm40Storage::loadLibrary(srcFile, newPresets)) {
+            QMessageBox::warning(this, "Invalid Library File",
+                                 QString("Unable to copy '%1'.\nThe file must contain 128 valid presets.").arg(QFileInfo(srcFile).fileName()));
+            return;
+        }
     } else if (clicked == btnFactory) {
         QString diskFactory = Gm40Storage::defaultLibraryDir() + "/factory.gm40";
-        if (QFile::exists(diskFactory)) Gm40Storage::loadLibrary(diskFactory, newPresets);
-        else Gm40Storage::loadLibrary(":/factory.gm40", newPresets);
+        bool ok = QFile::exists(diskFactory)
+                      ? Gm40Storage::loadLibrary(diskFactory, newPresets)
+                      : Gm40Storage::loadLibrary(":/factory.gm40", newPresets);
+        if (!ok) {
+            QMessageBox::warning(this, "Factory Bank Error", "Unable to load factory presets.");
+            return;
+        }
     }
 
     QString destFile = QFileDialog::getSaveFileName(this, "Save New Library As...", Gm40Storage::defaultLibraryDir() + "/new_library.gm40", "GM40 Files (*.gm40)");

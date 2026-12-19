@@ -157,6 +157,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     // Édition directe du nom du preset
     ui->presetDisplay->setReadOnly(false);
+    ui->presetDisplay->setMaxLength(64);
     connect(ui->presetDisplay, &QLineEdit::editingFinished, this, [this]() {
         QString newName = ui->presetDisplay->text().trimmed();
         if (!newName.isEmpty()) {

@@ -106,6 +106,8 @@ private:
     QMap<int, qint64> m_lastParamTxMs;
     QElapsedTimer m_uptimeTimer;
 
+    bool outputAlsaEvent(snd_seq_event_t &ev, const char *contextLabel);
+
     // État Backup (4108 octets)
     bool m_isBackingUp = false;
     bool m_backupAskFilePath = false;

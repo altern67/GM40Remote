@@ -1,4 +1,4 @@
-# Hughes & Kettner GM40Remote — Linux (v0.12)
+# Hughes & Kettner GM40Remote — Linux (v0.13)
 
 A native, free and open-source Linux remote control and preset library manager for the **Hughes & Kettner GrandMeister Deluxe 40** guitar amplifier, written in **C++17 / Qt 6** with direct **ALSA MIDI** (`libasound`) communication.
 
@@ -29,11 +29,11 @@ A native, free and open-source Linux remote control and preset library manager f
 
 ## Quick Start (Standalone AppImage)
 
-Download the latest **`GM40Remote-0.12-x86_64.AppImage`** from the [Releases](https://github.com/altern67/GM40Remote/releases) page:
+Download the latest **`GM40Remote-0.13-x86_64.AppImage`** from the [Releases](https://github.com/altern67/GM40Remote/releases) page:
 
 ```bash
-chmod +x GM40Remote-0.12-x86_64.AppImage
-./GM40Remote-0.12-x86_64.AppImage
+chmod +x GM40Remote-0.13-x86_64.AppImage
+./GM40Remote-0.13-x86_64.AppImage
 ```
 
 ---

@@ -81,8 +81,8 @@ struct PresetData {
 
     bool applyKeyValue(const QString &key, const QString &val) {
         if (key == "name") {
-            if (val.isEmpty() || val.size() > 64) return false;
-            name = val;
+            if (val.isEmpty()) return false;
+            name = val.left(64);
             return true;
         }
         bool ok = false;
@@ -119,9 +119,8 @@ struct PresetData {
         return false;
     }
 
-
-
     QString toIniBlock(bool includeNumber, int slotNumber = 1) const {
+        QString safeName = name.trimmed().isEmpty() ? QString("Empty preset") : name.trimmed().left(64);
         QString out;
         out += "[preset]\n";
         if (includeNumber) {
@@ -146,7 +145,7 @@ struct PresetData {
                        "gain=%17\n"
                        "reverb=%18\n"
                        "fxLoop=%19\n")
-                   .arg(name)
+                   .arg(safeName)
                    .arg(modIntensity)
                    .arg(powerSoak)
                    .arg(delayTime)
@@ -167,6 +166,7 @@ struct PresetData {
                    .arg(fxLoop);
         return out;
     }
+
 };
 
 inline int graphToDelayMs(int v)

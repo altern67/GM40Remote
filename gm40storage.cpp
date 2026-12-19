@@ -5,6 +5,7 @@
 #include <QSettings>
 #include <QDir>
 #include <QVector>
+#include <QSet>
 
 QString Gm40Storage::defaultLibraryDir()
 {
@@ -33,14 +34,21 @@ bool Gm40Storage::loadLibrary(const QString &filePath, QVector<PresetData> &pres
     PresetData current;
     int currentIdx = -1;
     bool inPresetBlock = false;
-    bool hasNumberField = false;
-    int validFieldCount = 0;
+    QSet<QString> seenKeys;
 
     auto commitCurrentBlock = [&]() -> bool {
         if (!inPresetBlock) return true;
-        if (!hasNumberField || currentIdx < 0 || currentIdx >= 128) return false;
-        if (slotLoaded[currentIdx]) return false; // Doublon détecté
-        if (validFieldCount < 4) return false;    // Bloc incomplet (au moins number + name + gain/volume...)
+        if (!seenKeys.contains("number") || currentIdx < 0 || currentIdx >= 128) return false;
+        if (slotLoaded[currentIdx]) return false; // Doublon de slot interdit
+
+        // Vérifie la présence explicite des champs obligatoires
+        if (!seenKeys.contains("name") ||
+            !seenKeys.contains("gain") ||
+            !seenKeys.contains("volume") ||
+            !seenKeys.contains("channelType")) {
+            return false;
+        }
+
         tempPresets[currentIdx] = current;
         slotLoaded[currentIdx] = true;
         return true;
@@ -55,21 +63,18 @@ bool Gm40Storage::loadLibrary(const QString &filePath, QVector<PresetData> &pres
             current = PresetData();
             currentIdx = -1;
             inPresetBlock = true;
-            hasNumberField = false;
-            validFieldCount = 0;
+            seenKeys.clear();
         } else if (inPresetBlock && line.contains('=')) {
             int eqPos = line.indexOf('=');
             QString key = line.left(eqPos).trimmed();
             QString val = line.mid(eqPos + 1).trimmed();
 
-            if (!current.applyKeyValue(key, val)) {
-                return false; // Clé inconnue ou valeur hors limites
-            }
-            validFieldCount++;
+            if (seenKeys.contains(key)) return false; // Clé dupliquée dans le même bloc
+            if (!current.applyKeyValue(key, val)) return false; // Clé inconnue ou valeur hors limites
+
+            seenKeys.insert(key);
             if (key == "number") {
-                if (hasNumberField) return false; // Double number= dans le même bloc
                 currentIdx = current.number - 1;
-                hasNumberField = true;
             }
         } else {
             return false; // Ligne malformée hors section [preset]
@@ -111,11 +116,9 @@ bool Gm40Storage::loadSinglePreset(const QString &filePath, PresetData &preset)
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return false;
 
     PresetData temp = preset;
-    int validKeys = 0;
+    int preservedNumber = preset.number;
     bool hasPresetHeader = false;
-    bool hasName = false;
-    bool hasGain = false;
-    bool hasVolume = false;
+    QSet<QString> seenKeys;
 
     QTextStream in(&file);
     while (!in.atEnd()) {
@@ -123,7 +126,7 @@ bool Gm40Storage::loadSinglePreset(const QString &filePath, PresetData &preset)
         if (line.isEmpty() || line.startsWith(';') || line.startsWith('#')) continue;
 
         if (line == "[preset]") {
-            if (hasPresetHeader) return false; // Un fichier .gmp ne doit contenir qu'un seul preset
+            if (hasPresetHeader) return false; // Un seul bloc [preset] autorisé dans un .gmp
             hasPresetHeader = true;
             continue;
         }
@@ -134,19 +137,21 @@ bool Gm40Storage::loadSinglePreset(const QString &filePath, PresetData &preset)
         QString key = line.left(eqPos).trimmed();
         QString val = line.mid(eqPos + 1).trimmed();
 
-        if (key == "number") continue;
-        if (!temp.applyKeyValue(key, val)) return false; // Clé inconnue ou valeur hors limites
+        if (seenKeys.contains(key)) return false; // Clé dupliquée interdite
+        if (!temp.applyKeyValue(key, val)) return false; // Valide aussi number=1..128 s'il est présent
 
-        validKeys++;
-        if (key == "name")   hasName = true;
-        if (key == "gain")   hasGain = true;
-        if (key == "volume") hasVolume = true;
+        seenKeys.insert(key);
     }
 
-    if (!hasPresetHeader || !hasName || !hasGain || !hasVolume || validKeys < 4) {
+    if (!hasPresetHeader ||
+        !seenKeys.contains("name") ||
+        !seenKeys.contains("gain") ||
+        !seenKeys.contains("volume") ||
+        !seenKeys.contains("channelType")) {
         return false;
     }
 
+    temp.number = preservedNumber;
     preset = temp;
     return true;
 }
