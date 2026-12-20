@@ -7,6 +7,7 @@
 #include "gm40storage.h"
 #include "gm40midicontroller.h"
 #include "mainwindow.h"
+#include "ui_mainwindow.h"
 
 class VirtualGm40Amp : public QObject
 {
@@ -588,6 +589,7 @@ private slots:
 
         PresetData captured = w.captureCurrentUiState();
 
+        QCOMPARE(captured.number, 1);
         QCOMPARE(captured.name, expected.name);
         QCOMPARE(captured.channelType, expected.channelType);
         QCOMPARE(captured.channelBoost, expected.channelBoost);
@@ -608,8 +610,70 @@ private slots:
         QCOMPARE(captured.fxLoop, expected.fxLoop);
         QCOMPARE(captured.powerSoak, expected.powerSoak);
         QCOMPARE(captured.extraFields.value("futureKey"), QString("kept"));
+
+        // Variante 2 : Modes globaux activés (powerSoak, resonance et presence doivent être préservés depuis existing)
+        w.m_globalPowerSoak = true;
+        w.m_globalPowerEq   = true;
+
+        // Modifie manuellement les contrôles UI : captureCurrentUiState() doit ignorer l'UI et garder existing
+        w.ui->knobResonance->setValue(10);
+        w.ui->knobPresence->setValue(20);
+        if (auto *btnNoSp = w.m_powerSoakGroup->button(0)) {
+            btnNoSp->setChecked(true);
+        }
+
+        PresetData capturedGlobal = w.captureCurrentUiState();
+        QCOMPARE(capturedGlobal.number, 1);
+        QCOMPARE(capturedGlobal.powerSoak, 64);
+        QCOMPARE(capturedGlobal.resonance, 95);
+        QCOMPARE(capturedGlobal.presence, 210);
+        QCOMPARE(capturedGlobal.modIntensity, 173);
+        QCOMPARE(capturedGlobal.extraFields.value("futureKey"), QString("kept"));
     }
+
+    void testChannelCompensationRoundTrip()
+    {
+        bool hasRef = false;
+        bool refWasHigh = false;
+        int refGain = 0;
+        int refVol = 0;
+
+        int gain = 180;
+        int vol = 160;
+
+        // Clean (false) -> Lead (true) avec 50 % de compensation
+        MainWindow::computeChannelCompensation(50, false, true, hasRef, refWasHigh, refGain, refVol, gain, vol);
+        QVERIFY(hasRef);
+        QCOMPARE(gain, 90);
+        QCOMPARE(vol, 80);
+
+        // Lead (true) -> Ultra (true) : reste sur le palier compensé
+        MainWindow::computeChannelCompensation(50, true, true, hasRef, refWasHigh, refGain, refVol, gain, vol);
+        QCOMPARE(gain, 90);
+        QCOMPARE(vol, 80);
+
+        // Retour Ultra (true) -> Crunch (false) : restitue exactement 180 et 160
+        MainWindow::computeChannelCompensation(50, true, false, hasRef, refWasHigh, refGain, refVol, gain, vol);
+        QCOMPARE(gain, 180);
+        QCOMPARE(vol, 160);
+    }
+
 };
 
-QTEST_MAIN(TestGm40)
+int main(int argc, char *argv[])
+{
+    QTemporaryDir isolatedHome;
+    if (isolatedHome.isValid()) {
+        qputenv("HOME", isolatedHome.path().toUtf8());
+        qputenv("XDG_CONFIG_HOME", (isolatedHome.path() + "/.config").toUtf8());
+    }
+    if (!qEnvironmentVariableIsSet("DISPLAY") && !qEnvironmentVariableIsSet("WAYLAND_DISPLAY")) {
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+    }
+
+    QApplication app(argc, argv);
+    TestGm40 tc;
+    return QTest::qExec(&tc, argc, argv);
+}
 #include "test_gm40.moc"
+

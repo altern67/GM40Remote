@@ -139,51 +139,46 @@ QGroupBox::title {
                <property name="horizontalSpacing">
                 <number>1</number>
                </property>
-
-<item row="0" column="5" alignment="Qt::AlignmentFlag::AlignTop">
- <widget class="QLabel" name="scriptLogo_2">
-  <property name="enabled">
-   <bool>true</bool>
-  </property>
-  <property name="sizePolicy">
-   <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
-    <horstretch>0</horstretch>
-    <verstretch>0</verstretch>
-   </sizepolicy>
-  </property>
-  <property name="minimumSize">
-   <size>
-    <width>128</width>
-    <height>36</height>
-   </size>
-  </property>
-  <property name="maximumSize">
-   <size>
-    <width>128</width>
-    <height>36</height>
-   </size>
-  </property>
-  <property name="toolTip">
-   <string>Hughes &amp; Visit Hughes &amp; Kettner website (use help menu)</string>
-  </property>
-  <property name="frameShape">
-   <enum>QFrame::Shape::NoFrame</enum>
-  </property>
-  <property name="pixmap">
-   <pixmap resource="ressources.qrc">:/img/handk.png</pixmap>
-  </property>
-  <property name="scaledContents">
-   <bool>true</bool>
-  </property>
-  <property name="alignment">
-   <set>Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignTop</set>
-  </property>
- </widget>
-</item>
-
-
-
-
+               <item row="0" column="5" alignment="Qt::AlignmentFlag::AlignTop">
+                <widget class="QLabel" name="scriptLogo_2">
+                 <property name="enabled">
+                  <bool>true</bool>
+                 </property>
+                 <property name="sizePolicy">
+                  <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+                   <horstretch>0</horstretch>
+                   <verstretch>0</verstretch>
+                  </sizepolicy>
+                 </property>
+                 <property name="minimumSize">
+                  <size>
+                   <width>128</width>
+                   <height>36</height>
+                  </size>
+                 </property>
+                 <property name="maximumSize">
+                  <size>
+                   <width>128</width>
+                   <height>36</height>
+                  </size>
+                 </property>
+                 <property name="toolTip">
+                  <string>Hughes &amp; Kettner GrandMeister Deluxe 40 (see Help / About for official website)</string>
+                 </property>
+                 <property name="frameShape">
+                  <enum>QFrame::Shape::NoFrame</enum>
+                 </property>
+                 <property name="pixmap">
+                  <pixmap resource="ressources.qrc">:/img/handk.png</pixmap>
+                 </property>
+                 <property name="scaledContents">
+                  <bool>true</bool>
+                 </property>
+                 <property name="alignment">
+                  <set>Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignTop</set>
+                 </property>
+                </widget>
+               </item>
                <item row="0" column="6">
                 <spacer name="horizontalSpacer">
                  <property name="orientation">

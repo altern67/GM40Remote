@@ -1,14 +1,13 @@
-QT       += core gui testlib testlib widgets quickwidgets
-QT       -= widgets
+QT += testlib widgets quickwidgets
 
-CONFIG   += c++17 console testcase
-CONFIG   -= app_bundle
+CONFIG += c++17 console warn_on
+CONFIG -= app_bundle
 
 TARGET = GM40_Tests
 TEMPLATE = app
 
-LIBS += -lasound
 INCLUDEPATH += ..
+LIBS += -lasound
 
 HEADERS += \
     ../presetdata.h \

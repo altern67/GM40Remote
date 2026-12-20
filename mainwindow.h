@@ -190,6 +190,9 @@ private:
     bool m_globalPowerEq = false;
     int m_channelCompPct = 50;
     bool m_hasChannelCompRef = false;
+    static void computeChannelCompensation(int compPct, bool wasHighGain, bool isHighGain,
+                                           bool &hasRef, bool &refWasHighGain, int &refGain, int &refVolume,
+                                           int &gain, int &volume);
     bool m_refWasHighGain = false;
     int m_refGain = 128;
     int m_refVolume = 128;

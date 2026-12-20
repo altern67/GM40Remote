@@ -38,38 +38,10 @@ MainWindow::MainWindow(QWidget *parent)
         bool wasHighGain = (oldCh >= 2);
         bool isHighGain  = (newCh >= 2);
 
-        if (m_channelCompPct > 0 && wasHighGain != isHighGain) {
-            double factor = 1.0 - (std::clamp(m_channelCompPct, 0, 80) / 100.0);
+        computeChannelCompensation(m_channelCompPct, wasHighGain, isHighGain,
+                                   m_hasChannelCompRef, m_refWasHighGain, m_refGain, m_refVolume,
+                                   current.gain, current.volume);
 
-            if (!m_hasChannelCompRef) {
-                // Premier basculement : mémorise exactement les valeurs d'origine
-                m_hasChannelCompRef = true;
-                m_refWasHighGain = wasHighGain;
-                m_refGain = current.gain;
-                m_refVolume = current.volume;
-
-                if (!wasHighGain && isHighGain) {
-                    current.volume = std::clamp(static_cast<int>(std::round(m_refVolume * factor)), 0, 255);
-                    current.gain   = std::clamp(static_cast<int>(std::round(m_refGain   * factor)), 0, 255);
-                } else {
-                    current.volume = std::clamp(static_cast<int>(std::round(m_refVolume / factor)), 0, 255);
-                    current.gain   = std::clamp(static_cast<int>(std::round(m_refGain   / factor)), 0, 255);
-                }
-            } else if (isHighGain == m_refWasHighGain) {
-                // Retour vers la famille de canal d'origine : restitue les valeurs exactes au chiffre près
-                current.gain   = m_refGain;
-                current.volume = m_refVolume;
-            } else {
-                // Nouveau basculement vers l'autre famille depuis la référence
-                if (!m_refWasHighGain && isHighGain) {
-                    current.volume = std::clamp(static_cast<int>(std::round(m_refVolume * factor)), 0, 255);
-                    current.gain   = std::clamp(static_cast<int>(std::round(m_refGain   * factor)), 0, 255);
-                } else {
-                    current.volume = std::clamp(static_cast<int>(std::round(m_refVolume / factor)), 0, 255);
-                    current.gain   = std::clamp(static_cast<int>(std::round(m_refGain   / factor)), 0, 255);
-                }
-            }
-        }
 
         int channelValues[] = {0, 42, 84, 126};
         current.channelType = channelValues[newCh];
@@ -867,8 +839,9 @@ void MainWindow::setupKnobLabels()
     };
     ui->modSelector->onSelectorChanged = [sendModulationSysEx](int) { sendModulationSysEx(); };
 
-    ui->knobGain->onValueChanged   = [this](int v){ m_hasChannelCompRef = false; ui->valGain->setText(QString::number(v));   sendMidiSysExParam(56, v); markPresetAsModified(); };
-    ui->knobVolume->onValueChanged = [this](int v){ m_hasChannelCompRef = false; ui->valVolume->setText(QString::number(v)); sendMidiSysExParam(57, v); markPresetAsModified(); };
+    ui->knobGain->onValueChanged   = [this](int v){ if (!m_ignoreMidiFeedback) m_hasChannelCompRef = false; ui->valGain->setText(QString::number(v));   sendMidiSysExParam(56, v); markPresetAsModified(); };
+    ui->knobVolume->onValueChanged = [this](int v){ if (!m_ignoreMidiFeedback) m_hasChannelCompRef = false; ui->valVolume->setText(QString::number(v)); sendMidiSysExParam(57, v); markPresetAsModified(); };
+
     ui->knobBass->onValueChanged      = [this](int v){ ui->valBass->setText(QString::number(v));      sendMidiSysExParam(21, v); markPresetAsModified(); };
     ui->knobMid->onValueChanged       = [this](int v){ ui->valMid->setText(QString::number(v));       sendMidiSysExParam(22, v); markPresetAsModified(); };
     ui->knobTreble->onValueChanged    = [this](int v){ ui->valTreble->setText(QString::number(v));    sendMidiSysExParam(23, v); markPresetAsModified(); };
@@ -892,7 +865,7 @@ void MainWindow::createMenus()
                                        "<b>Contact:</b> <a href='mailto:altern67@yahoo.com'>altern67@yahoo.com</a><br>"
                                        "<b>GitHub:</b> <a href='https://github.com'>https://github.com</a><br>"
                                        "<b>License:</b> GNU GPL v3</p>"
-                                       "<p><b>Manufacturer:</b> <a href='https://hughes-and-kettner.com'>Hughes &amp; Kettner Official Website</a><br>")
+                                       "<p><b>Manufacturer:</b> <a href='https://hughes-and-kettner.com'>Hughes &amp; Kettner Official Website</a></p>")
                                    .arg(qApp->applicationVersion()));
         });
     }
@@ -1564,4 +1537,31 @@ void MainWindow::closeEvent(QCloseEvent *event)
 
     disconnectMidi();
     event->accept();
+}
+
+void MainWindow::computeChannelCompensation(int compPct, bool wasHighGain, bool isHighGain,
+                                            bool &hasRef, bool &refWasHighGain, int &refGain, int &refVolume,
+                                            int &gain, int &volume)
+{
+    if (compPct <= 0 || wasHighGain == isHighGain) return;
+
+    double factor = 1.0 - (std::clamp(compPct, 0, 80) / 100.0);
+
+    if (!hasRef) {
+        hasRef = true;
+        refWasHighGain = wasHighGain;
+        refGain = gain;
+        refVolume = volume;
+    }
+
+    if (isHighGain == refWasHighGain) {
+        gain = refGain;
+        volume = refVolume;
+    } else if (!refWasHighGain && isHighGain) {
+        volume = std::clamp(static_cast<int>(std::round(refVolume * factor)), 0, 255);
+        gain   = std::clamp(static_cast<int>(std::round(refGain   * factor)), 0, 255);
+    } else {
+        volume = std::clamp(static_cast<int>(std::round(refVolume / factor)), 0, 255);
+        gain   = std::clamp(static_cast<int>(std::round(refGain   / factor)), 0, 255);
+    }
 }

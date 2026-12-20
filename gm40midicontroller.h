@@ -57,10 +57,6 @@ public:
     void startFullBackup(bool askFilePath);
     void startFullRestore(const QVector<PresetData> &presets);
 
-    // Helpers de test unitaire
-    void processIncomingSysEx(const QByteArray &frame);
-    void forceRestoreStartForTest(const QVector<PresetData> &presets);
-
 signals:
     void connectionStateChanged(bool connected);
     void ampSynced();
@@ -98,6 +94,13 @@ private:
 
     QByteArray m_sysexRxBuffer;
     QTimer m_sysexRxTimeoutTimer;
+
+    friend class TestGm40;
+
+    // Helpers de test unitaire
+    void processIncomingSysEx(const QByteArray &frame);
+    void forceRestoreStartForTest(const QVector<PresetData> &presets);
+
 
     // Throttling (18 ms) et anti-écho par paramètre (250 ms)
     QTimer m_paramThrottleTimer;
