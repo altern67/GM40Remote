@@ -619,7 +619,6 @@ private slots:
         {
             QSignalBlocker bRes(w.ui->knobResonance);
             QSignalBlocker bPres(w.ui->knobPresence);
-            QSignalBlocker bSoak(w.m_powerSoakGroup);
             w.ui->knobResonance->setValue(10);
             w.ui->knobPresence->setValue(20);
             if (auto *btnNoSp = w.m_powerSoakGroup->button(0)) {
@@ -634,6 +633,34 @@ private slots:
         QCOMPARE(capturedGlobal.presence, 210);
         QCOMPARE(capturedGlobal.modIntensity, 173);
         QCOMPARE(capturedGlobal.extraFields.value("futureKey"), QString("kept"));
+
+        // Vérification de la protection contre l'écho MIDI exact sur Gain (56) et Volume (57)
+        w.m_hasChannelCompRef = true;
+        int currentUiGain = w.ui->knobGain->value();
+        emit w.m_midi->parameterReceived(56, currentUiGain);
+        QVERIFY(w.m_hasChannelCompRef); // Écho identique -> référence conservée
+
+        // Rotation cran par cran sur l'ampli (v+1, v+2, v+3) -> chaque cran réinitialise la référence
+        int baseGain = (currentUiGain <= 250) ? currentUiGain : (currentUiGain - 5);
+        w.ui->knobGain->setValue(baseGain);
+        for (int step = 1; step <= 3; ++step) {
+            w.m_hasChannelCompRef = true;
+            emit w.m_midi->parameterReceived(56, baseGain + step);
+            QVERIFY(!w.m_hasChannelCompRef);
+        }
+
+        w.m_hasChannelCompRef = true;
+        int currentUiVol = w.ui->knobVolume->value();
+        emit w.m_midi->parameterReceived(57, currentUiVol);
+        QVERIFY(w.m_hasChannelCompRef); // Écho identique -> référence conservée
+
+        int baseVol = (currentUiVol <= 250) ? currentUiVol : (currentUiVol - 5);
+        w.ui->knobVolume->setValue(baseVol);
+        for (int step = 1; step <= 3; ++step) {
+            w.m_hasChannelCompRef = true;
+            emit w.m_midi->parameterReceived(57, baseVol + step);
+            QVERIFY(!w.m_hasChannelCompRef);
+        }
     }
 
     void testChannelCompensationRoundTrip()
