@@ -643,8 +643,16 @@ void MainWindow::setupMidiConnections()
         if (btnDel) btnDel->blockSignals(true);
 
         switch (paramID) {
-        case 56: ui->knobGain->setValue(graphVal);         ui->valGain->setText(QString::number(graphVal)); break;
-        case 57: ui->knobVolume->setValue(graphVal);       ui->valVolume->setText(QString::number(graphVal)); break;
+        case 56:
+            if (graphVal != ui->knobGain->value()) m_hasChannelCompRef = false;
+            ui->knobGain->setValue(graphVal);
+            ui->valGain->setText(QString::number(graphVal));
+            break;
+        case 57:
+            if (graphVal != ui->knobVolume->value()) m_hasChannelCompRef = false;
+            ui->knobVolume->setValue(graphVal);
+            ui->valVolume->setText(QString::number(graphVal));
+            break;
         case 21: ui->knobBass->setValue(graphVal);         ui->valBass->setText(QString::number(graphVal)); break;
         case 22: ui->knobMid->setValue(graphVal);          ui->valMid->setText(QString::number(graphVal)); break;
         case 23: ui->knobTreble->setValue(graphVal);       ui->valTreble->setText(QString::number(graphVal)); break;
@@ -841,7 +849,6 @@ void MainWindow::setupKnobLabels()
 
     ui->knobGain->onValueChanged   = [this](int v){ if (!m_ignoreMidiFeedback) m_hasChannelCompRef = false; ui->valGain->setText(QString::number(v));   sendMidiSysExParam(56, v); markPresetAsModified(); };
     ui->knobVolume->onValueChanged = [this](int v){ if (!m_ignoreMidiFeedback) m_hasChannelCompRef = false; ui->valVolume->setText(QString::number(v)); sendMidiSysExParam(57, v); markPresetAsModified(); };
-
     ui->knobBass->onValueChanged      = [this](int v){ ui->valBass->setText(QString::number(v));      sendMidiSysExParam(21, v); markPresetAsModified(); };
     ui->knobMid->onValueChanged       = [this](int v){ ui->valMid->setText(QString::number(v));       sendMidiSysExParam(22, v); markPresetAsModified(); };
     ui->knobTreble->onValueChanged    = [this](int v){ ui->valTreble->setText(QString::number(v));    sendMidiSysExParam(23, v); markPresetAsModified(); };

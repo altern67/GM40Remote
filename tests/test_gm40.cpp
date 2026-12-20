@@ -615,11 +615,16 @@ private slots:
         w.m_globalPowerSoak = true;
         w.m_globalPowerEq   = true;
 
-        // Modifie manuellement les contrôles UI : captureCurrentUiState() doit ignorer l'UI et garder existing
-        w.ui->knobResonance->setValue(10);
-        w.ui->knobPresence->setValue(20);
-        if (auto *btnNoSp = w.m_powerSoakGroup->button(0)) {
-            btnNoSp->setChecked(true);
+        // Modifie directement les contrôles UI sans déclencher de side-effects (QSettings/MIDI)
+        {
+            QSignalBlocker bRes(w.ui->knobResonance);
+            QSignalBlocker bPres(w.ui->knobPresence);
+            QSignalBlocker bSoak(w.m_powerSoakGroup);
+            w.ui->knobResonance->setValue(10);
+            w.ui->knobPresence->setValue(20);
+            if (auto *btnNoSp = w.m_powerSoakGroup->button(0)) {
+                btnNoSp->setChecked(true);
+            }
         }
 
         PresetData capturedGlobal = w.captureCurrentUiState();
@@ -633,6 +638,7 @@ private slots:
 
     void testChannelCompensationRoundTrip()
     {
+        // Scénario 1 : Départ en canal Clean (false) -> Lead (true) -> Ultra (true) -> Crunch (false)
         bool hasRef = false;
         bool refWasHigh = false;
         int refGain = 0;
@@ -641,23 +647,58 @@ private slots:
         int gain = 180;
         int vol = 160;
 
-        // Clean (false) -> Lead (true) avec 50 % de compensation
         MainWindow::computeChannelCompensation(50, false, true, hasRef, refWasHigh, refGain, refVol, gain, vol);
         QVERIFY(hasRef);
         QCOMPARE(gain, 90);
         QCOMPARE(vol, 80);
 
-        // Lead (true) -> Ultra (true) : reste sur le palier compensé
         MainWindow::computeChannelCompensation(50, true, true, hasRef, refWasHigh, refGain, refVol, gain, vol);
         QCOMPARE(gain, 90);
         QCOMPARE(vol, 80);
 
-        // Retour Ultra (true) -> Crunch (false) : restitue exactement 180 et 160
         MainWindow::computeChannelCompensation(50, true, false, hasRef, refWasHigh, refGain, refVol, gain, vol);
         QCOMPARE(gain, 180);
         QCOMPARE(vol, 160);
-    }
 
+        // Scénario 2 : Départ en canal saturé (Lead, gain=200) -> Clean (clamp à 255) -> retour Lead (restitue 200)
+        hasRef = false;
+        gain = 200;
+        vol = 100;
+
+        MainWindow::computeChannelCompensation(50, true, false, hasRef, refWasHigh, refGain, refVol, gain, vol);
+        QVERIFY(hasRef);
+        QCOMPARE(gain, 255); // 200 / 0.5 = 400 -> clampé à 255
+        QCOMPARE(vol, 200);  // 100 / 0.5 = 200
+
+        MainWindow::computeChannelCompensation(50, false, true, hasRef, refWasHigh, refGain, refVol, gain, vol);
+        QCOMPARE(gain, 200); // Restitution exacte malgré le clamp intermédiaire
+        QCOMPARE(vol, 100);
+
+        // Scénario 3 : compPct <= 0 (aucun changement) et compPct > 80 (clampé à 80 %, soit factor = 0.2)
+        hasRef = false;
+        gain = 150;
+        vol = 100;
+
+        MainWindow::computeChannelCompensation(0, false, true, hasRef, refWasHigh, refGain, refVol, gain, vol);
+        QVERIFY(!hasRef);
+        QCOMPARE(gain, 150);
+        QCOMPARE(vol, 100);
+
+        MainWindow::computeChannelCompensation(95, false, true, hasRef, refWasHigh, refGain, refVol, gain, vol);
+        QVERIFY(hasRef);
+        QCOMPARE(gain, 30); // 150 * 0.2 = 30
+        QCOMPARE(vol, 20);  // 100 * 0.2 = 20
+
+        // Scénario 4 : Réinitialisation manuelle (hasRef = false) établit une nouvelle référence
+        gain = 120;
+        vol = 80;
+        hasRef = false;
+
+        MainWindow::computeChannelCompensation(50, true, false, hasRef, refWasHigh, refGain, refVol, gain, vol);
+        QVERIFY(hasRef);
+        QCOMPARE(gain, 240);
+        QCOMPARE(vol, 160);
+    }
 };
 
 int main(int argc, char *argv[])
@@ -676,4 +717,3 @@ int main(int argc, char *argv[])
     return QTest::qExec(&tc, argc, argv);
 }
 #include "test_gm40.moc"
-
