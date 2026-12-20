@@ -1552,7 +1552,8 @@ void MainWindow::computeChannelCompensation(int compPct, bool wasHighGain, bool 
 {
     if (compPct <= 0 || wasHighGain == isHighGain) return;
 
-    double factor = 1.0 - (std::clamp(compPct, 0, 80) / 100.0);
+    int pct   = std::clamp(compPct, 0, 80);
+    int scale = 100 - pct;
 
     if (!hasRef) {
         hasRef = true;
@@ -1565,10 +1566,10 @@ void MainWindow::computeChannelCompensation(int compPct, bool wasHighGain, bool 
         gain = refGain;
         volume = refVolume;
     } else if (!refWasHighGain && isHighGain) {
-        volume = std::clamp(static_cast<int>(std::round(refVolume * factor)), 0, 255);
-        gain   = std::clamp(static_cast<int>(std::round(refGain   * factor)), 0, 255);
+        volume = std::clamp((refVolume * scale + 50) / 100, 0, 255);
+        gain   = std::clamp((refGain   * scale + 50) / 100, 0, 255);
     } else {
-        volume = std::clamp(static_cast<int>(std::round(refVolume / factor)), 0, 255);
-        gain   = std::clamp(static_cast<int>(std::round(refGain   / factor)), 0, 255);
+        volume = std::clamp((refVolume * 100 + scale / 2) / scale, 0, 255);
+        gain   = std::clamp((refGain   * 100 + scale / 2) / scale, 0, 255);
     }
 }
