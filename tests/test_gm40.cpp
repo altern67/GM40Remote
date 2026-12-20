@@ -661,6 +661,26 @@ private slots:
             emit w.m_midi->parameterReceived(57, baseVol + step);
             QVERIFY(!w.m_hasChannelCompRef);
         }
+        // Vérification que la coupure des interrupteurs d'effets force bien les niveaux capturés à 0
+        w.applyPresetToUi(expected, false);
+        if (auto *btnMod = w.ui->remotePanel->findChild<QToolButton*>("btnModSwitch")) {
+            QSignalBlocker bMod(btnMod);
+            btnMod->setChecked(false);
+        }
+        if (auto *btnDel = w.ui->remotePanel->findChild<QToolButton*>("btnDelaySwitch")) {
+            QSignalBlocker bDel(btnDel);
+            btnDel->setChecked(false);
+        }
+        {
+            QSignalBlocker bRev(w.ui->btnReverbSwitch);
+            w.ui->btnReverbSwitch->setChecked(false);
+        }
+
+        PresetData capturedBypassed = w.captureCurrentUiState();
+        QCOMPARE(capturedBypassed.modIntensity, 0);
+        QCOMPARE(capturedBypassed.delayLevel, 0);
+        QCOMPARE(capturedBypassed.reverb, 0);
+
     }
 
     void testChannelCompensationRoundTrip()

@@ -807,8 +807,26 @@ void MainWindow::setupKnobLabels()
 {
     if (ui->valDelTime) ui->valDelTime->setTextFormat(Qt::RichText);
 
-    ui->knobRevLevel->onValueChanged    = [this](int v){ ui->valRevLevel->setText(QString::number(v));    sendMidiSysExParam(29, v); markPresetAsModified(); };
-    ui->knobDelLevel->onValueChanged    = [this](int v){ ui->valDelLevel->setText(QString::number(v));    sendMidiSysExParam(28, v); markPresetAsModified(); };
+    ui->knobRevLevel->onValueChanged = [this](int v) {
+        ui->valRevLevel->setText(QString::number(v));
+        ui->btnReverbSwitch->blockSignals(true);
+        ui->btnReverbSwitch->setChecked(v > 0);
+        ui->btnReverbSwitch->blockSignals(false);
+        sendMidiSysExParam(29, v);
+        markPresetAsModified();
+    };
+
+    ui->knobDelLevel->onValueChanged = [this](int v) {
+        ui->valDelLevel->setText(QString::number(v));
+        if (auto *btnDel = ui->remotePanel->findChild<QToolButton*>("btnDelaySwitch")) {
+            btnDel->blockSignals(true);
+            btnDel->setChecked(v > 0);
+            btnDel->blockSignals(false);
+        }
+        sendMidiSysExParam(28, v);
+        markPresetAsModified();
+    };
+
     ui->knobDelFeedback->onValueChanged = [this](int v){ ui->valDelFeedback->setText(QString::number(v)); sendMidiSysExParam(27, v); markPresetAsModified(); };
 
     ui->knobModRate->onValueChanged = [this](int v){
@@ -821,7 +839,16 @@ void MainWindow::setupKnobLabels()
         markPresetAsModified();
     };
 
-    ui->knobModIntensity->onValueChanged = [this](int v){ ui->valModIntensity->setText(QString::number(v)); sendMidiSysExParam(1, v); markPresetAsModified(); };
+    ui->knobModIntensity->onValueChanged = [this](int v) {
+        ui->valModIntensity->setText(QString::number(v));
+        if (auto *btnMod = ui->remotePanel->findChild<QToolButton*>("btnModSwitch")) {
+            btnMod->blockSignals(true);
+            btnMod->setChecked(v > 0);
+            btnMod->blockSignals(false);
+        }
+        sendMidiSysExParam(1, v);
+        markPresetAsModified();
+    };
 
     ui->knobDelTime->onValueChanged = [this](int v){
         int delayMs = graphToDelayMs(v);
@@ -855,6 +882,7 @@ void MainWindow::setupKnobLabels()
     ui->knobResonance->onValueChanged = [this](int v){ ui->valResonance->setText(QString::number(v)); sendMidiSysExParam(24, v); if (!m_globalPowerEq) markPresetAsModified(); };
     ui->knobPresence->onValueChanged  = [this](int v){ ui->valPresence->setText(QString::number(v));  sendMidiSysExParam(25, v); if (!m_globalPowerEq) markPresetAsModified(); };
 }
+
 
 void MainWindow::createMenus()
 {
@@ -1091,10 +1119,13 @@ PresetData MainWindow::captureCurrentUiState() const
     PresetData p;
     const PresetData &existing = m_workingPresets[m_currentPreset];
 
+    QToolButton *btnMod = ui->remotePanel->findChild<QToolButton*>("btnModSwitch");
+    QToolButton *btnDel = ui->remotePanel->findChild<QToolButton*>("btnDelaySwitch");
+
     p.number       = m_currentPreset + 1;
     p.name         = ui->presetDisplay->text().trimmed();
     p.extraFields  = existing.extraFields;
-    p.modIntensity = ui->knobModIntensity->value();
+    p.modIntensity = (btnMod && !btnMod->isChecked()) ? 0 : ui->knobModIntensity->value();
 
     if (m_globalPowerSoak) {
         p.powerSoak = existing.powerSoak;
@@ -1126,9 +1157,9 @@ PresetData MainWindow::captureCurrentUiState() const
 
     p.delayFeedback = ui->knobDelFeedback->value();
     p.volume        = ui->knobVolume->value();
-    p.delayLevel    = ui->knobDelLevel->value();
+    p.delayLevel    = (btnDel && !btnDel->isChecked()) ? 0 : ui->knobDelLevel->value();
     p.gain          = ui->knobGain->value();
-    p.reverb        = ui->knobRevLevel->value();
+    p.reverb        = (!ui->btnReverbSwitch->isChecked()) ? 0 : ui->knobRevLevel->value();
     p.fxLoop        = ui->btnFxLoop->isChecked() ? 127 : 0;
     return p;
 }
