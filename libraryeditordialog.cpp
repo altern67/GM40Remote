@@ -740,6 +740,22 @@ void LibraryEditorDialog::onMoveDown()
     markModified(isLeft, true);
 }
 
+
+
+QString LibraryEditorDialog::promptPresetName(const QString &title, const QString &label, const QString &initial, bool *ok)
+{
+    QInputDialog dlg(this);
+    dlg.setWindowTitle(title);
+    dlg.setLabelText(label);
+    dlg.setTextValue(initial);
+    if (auto *edit = dlg.findChild<QLineEdit*>()) {
+        edit->setMaxLength(64);
+    }
+    bool accepted = (dlg.exec() == QDialog::Accepted);
+    if (ok) *ok = accepted;
+    return accepted ? dlg.textValue().trimmed() : QString();
+}
+
 void LibraryEditorDialog::onRename()
 {
     bool isLeft = (m_activeSide == Side::Left);
@@ -761,30 +777,24 @@ void LibraryEditorDialog::onRename()
     if (rows.size() == 1) {
         int row = rows.first();
         bool ok = false;
-        QString newName = QInputDialog::getText(this,
-                                                QString("Rename Preset (%1)").arg(bankName),
-                                                QString("New name for slot #%1:").arg(row + 1),
-                                                QLineEdit::Normal,
-                                                presets[row].name,
-                                                &ok);
-        if (ok && !newName.trimmed().isEmpty()) {
-            presets[row].name = newName.trimmed();
+        QString newName = promptPresetName(QString("Rename Preset (%1)").arg(bankName),
+                                           QString("New name for slot #%1 (max 64 chars):").arg(row + 1),
+                                           presets[row].name, &ok);
+        if (ok && !newName.isEmpty()) {
+            presets[row].name = newName.left(64).trimmed();
             refreshList(list, presets, isLeft ? ui->searchLeft : ui->searchRight);
             list->setCurrentRow(row);
             markModified(isLeft, true);
         }
     } else {
         bool ok = false;
-        QString baseName = QInputDialog::getText(this,
-                                                 QString("Batch Rename (%1 presets in %2)").arg(rows.size()).arg(bankName),
-                                                 QString("Base name (will be numbered 1 to %1):").arg(rows.size()),
-                                                 QLineEdit::Normal,
-                                                 presets[rows.first()].name,
-                                                 &ok);
-        if (ok && !baseName.trimmed().isEmpty()) {
-            QString cleanBase = baseName.trimmed();
+        QString baseName = promptPresetName(QString("Batch Rename (%1 presets in %2)").arg(rows.size()).arg(bankName),
+                                            QString("Base name (will be numbered 1 to %1):").arg(rows.size()),
+                                            presets[rows.first()].name, &ok);
+        if (ok && !baseName.isEmpty()) {
             for (int i = 0; i < rows.size(); ++i) {
-                presets[rows[i]].name = QString("%1 %2").arg(cleanBase).arg(i + 1);
+                QString suffix = QString(" %1").arg(i + 1);
+                presets[rows[i]].name = baseName.left(64 - suffix.length()).trimmed() + suffix;
             }
 
             int cur = list->currentRow();
@@ -802,6 +812,7 @@ void LibraryEditorDialog::onRename()
         }
     }
 }
+
 
 
 void LibraryEditorDialog::onInitPreset()

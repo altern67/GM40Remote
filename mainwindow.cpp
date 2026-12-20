@@ -26,7 +26,7 @@ MainWindow::MainWindow(QWidget *parent)
     ui->modSelector->setOptions({"Chorus", "Flanger", "Phaser", "Tremolo"}, "Modulation");
     ui->channelSelector->setOptions({"Clean", "Crunch", "Lead", "Ultra"}, "Channel");
 
-    // Changement de canal avec compensation Gain/Volume en % et envoi d'Edit Buffer complet
+    // Changement de canal avec compensation Gain/Volume réversible en %
     ui->channelSelector->onSelectorChanged = [this](int index) {
         if (m_isApplyingPreset) return;
 
@@ -40,12 +40,34 @@ MainWindow::MainWindow(QWidget *parent)
 
         if (m_channelCompPct > 0 && wasHighGain != isHighGain) {
             double factor = 1.0 - (std::clamp(m_channelCompPct, 0, 80) / 100.0);
-            if (!wasHighGain && isHighGain) {
-                current.volume = std::clamp(static_cast<int>(std::round(current.volume * factor)), 15, 255);
-                current.gain   = std::clamp(static_cast<int>(std::round(current.gain   * factor)), 15, 255);
+
+            if (!m_hasChannelCompRef) {
+                // Premier basculement : mémorise exactement les valeurs d'origine
+                m_hasChannelCompRef = true;
+                m_refWasHighGain = wasHighGain;
+                m_refGain = current.gain;
+                m_refVolume = current.volume;
+
+                if (!wasHighGain && isHighGain) {
+                    current.volume = std::clamp(static_cast<int>(std::round(m_refVolume * factor)), 0, 255);
+                    current.gain   = std::clamp(static_cast<int>(std::round(m_refGain   * factor)), 0, 255);
+                } else {
+                    current.volume = std::clamp(static_cast<int>(std::round(m_refVolume / factor)), 0, 255);
+                    current.gain   = std::clamp(static_cast<int>(std::round(m_refGain   / factor)), 0, 255);
+                }
+            } else if (isHighGain == m_refWasHighGain) {
+                // Retour vers la famille de canal d'origine : restitue les valeurs exactes au chiffre près
+                current.gain   = m_refGain;
+                current.volume = m_refVolume;
             } else {
-                current.volume = std::clamp(static_cast<int>(std::round(current.volume / factor)), 0, 255);
-                current.gain   = std::clamp(static_cast<int>(std::round(current.gain   / factor)), 0, 255);
+                // Nouveau basculement vers l'autre famille depuis la référence
+                if (!m_refWasHighGain && isHighGain) {
+                    current.volume = std::clamp(static_cast<int>(std::round(m_refVolume * factor)), 0, 255);
+                    current.gain   = std::clamp(static_cast<int>(std::round(m_refGain   * factor)), 0, 255);
+                } else {
+                    current.volume = std::clamp(static_cast<int>(std::round(m_refVolume / factor)), 0, 255);
+                    current.gain   = std::clamp(static_cast<int>(std::round(m_refGain   / factor)), 0, 255);
+                }
             }
         }
 
@@ -72,6 +94,7 @@ MainWindow::MainWindow(QWidget *parent)
                                     .arg(current.volume)
                                     .arg(m_channelCompPct));
     };
+
     // Interrupteurs On/Off
     connect(ui->btnBoost,        &QToolButton::toggled, this, [this](bool checked) { sendMidiSysExParam(64, checked ? 127 : 0); markPresetAsModified(); });
     connect(ui->btnReverbSwitch, &QToolButton::toggled, this, [this](bool checked) { sendMidiSysExParam(54, checked ? 127 : 0); markPresetAsModified(); });
@@ -844,13 +867,13 @@ void MainWindow::setupKnobLabels()
     };
     ui->modSelector->onSelectorChanged = [sendModulationSysEx](int) { sendModulationSysEx(); };
 
-    ui->knobGain->onValueChanged      = [this](int v){ ui->valGain->setText(QString::number(v));      sendMidiSysExParam(56, v); markPresetAsModified(); };
+    ui->knobGain->onValueChanged   = [this](int v){ m_hasChannelCompRef = false; ui->valGain->setText(QString::number(v));   sendMidiSysExParam(56, v); markPresetAsModified(); };
+    ui->knobVolume->onValueChanged = [this](int v){ m_hasChannelCompRef = false; ui->valVolume->setText(QString::number(v)); sendMidiSysExParam(57, v); markPresetAsModified(); };
     ui->knobBass->onValueChanged      = [this](int v){ ui->valBass->setText(QString::number(v));      sendMidiSysExParam(21, v); markPresetAsModified(); };
     ui->knobMid->onValueChanged       = [this](int v){ ui->valMid->setText(QString::number(v));       sendMidiSysExParam(22, v); markPresetAsModified(); };
     ui->knobTreble->onValueChanged    = [this](int v){ ui->valTreble->setText(QString::number(v));    sendMidiSysExParam(23, v); markPresetAsModified(); };
     ui->knobResonance->onValueChanged = [this](int v){ ui->valResonance->setText(QString::number(v)); sendMidiSysExParam(24, v); if (!m_globalPowerEq) markPresetAsModified(); };
     ui->knobPresence->onValueChanged  = [this](int v){ ui->valPresence->setText(QString::number(v));  sendMidiSysExParam(25, v); if (!m_globalPowerEq) markPresetAsModified(); };
-    ui->knobVolume->onValueChanged    = [this](int v){ ui->valVolume->setText(QString::number(v));    sendMidiSysExParam(57, v); markPresetAsModified(); };
 }
 
 void MainWindow::createMenus()
@@ -868,7 +891,8 @@ void MainWindow::createMenus()
                                        "<p><b>Author:</b> altern67<br>"
                                        "<b>Contact:</b> <a href='mailto:altern67@yahoo.com'>altern67@yahoo.com</a><br>"
                                        "<b>GitHub:</b> <a href='https://github.com'>https://github.com</a><br>"
-                                       "<b>License:</b> GNU GPL v3</p>")
+                                       "<b>License:</b> GNU GPL v3</p>"
+                                       "<p><b>Manufacturer:</b> <a href='https://hughes-and-kettner.com'>Hughes &amp; Kettner Official Website</a><br>")
                                    .arg(qApp->applicationVersion()));
         });
     }
@@ -1081,6 +1105,7 @@ void MainWindow::saveGm40File(const QString &filePath)
         QSettings(settingsFilePath(), QSettings::IniFormat).setValue("paths/lastLibraryFile", filePath);
     }
 }
+
 PresetData MainWindow::captureCurrentUiState() const
 {
     PresetData p;
@@ -1088,6 +1113,7 @@ PresetData MainWindow::captureCurrentUiState() const
 
     p.number       = m_currentPreset + 1;
     p.name         = ui->presetDisplay->text().trimmed();
+    p.extraFields  = existing.extraFields;
     p.modIntensity = ui->knobModIntensity->value();
 
     if (m_globalPowerSoak) {
@@ -1127,8 +1153,10 @@ PresetData MainWindow::captureCurrentUiState() const
     return p;
 }
 
+
 void MainWindow::applyPresetToUi(const PresetData &p, bool sendToAmp)
 {
+    m_hasChannelCompRef = false;
     m_isApplyingPreset = true;
 
     auto setAllSignalsBlocked = [this](bool block) {

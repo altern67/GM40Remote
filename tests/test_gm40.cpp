@@ -6,6 +6,7 @@
 #include "presetdata.h"
 #include "gm40storage.h"
 #include "gm40midicontroller.h"
+#include "mainwindow.h"
 
 class VirtualGm40Amp : public QObject
 {
@@ -70,6 +71,16 @@ private slots:
                     cfg[12] = char(Gm40MidiController::computeChecksum(
                         reinterpret_cast<const unsigned char*>(cfg.constData()), 4, 11));
                     sendSysEx(cfg);
+                } else if (cmd == 0x00 && ev->data.ext.len >= 15 && d[10] == 0x7F && d[11] == 0x7F) {
+                    // Répond à la requête Edit Buffer (0x00) par une trame de 47 octets (0x40)
+                    QByteArray editDump(47, 0x00);
+                    editDump[0] = char(0xF0); editDump[1] = char(0x00); editDump[2] = char(0x20); editDump[3] = char(0x44);
+                    editDump[5] = char(0x10); editDump[7] = char(0x0A); editDump[9] = char(0x40);
+                    editDump[10] = char(0x7F); editDump[11] = char(0x7F);
+                    editDump[45] = char(Gm40MidiController::computeChecksum(
+                        reinterpret_cast<const unsigned char*>(editDump.constData()), 4, 44));
+                    editDump[46] = char(0xF7);
+                    sendSysEx(editDump);
                 } else if (cmd == 0x01) {
                     // Répond avec Dump complet 128 presets (0x41, 4108 octets)
                     QByteArray dump(4108, 0x00);
@@ -194,6 +205,15 @@ private slots:
         QCOMPARE(loaded.noiseGate, original.noiseGate);
         QCOMPARE(loaded.fxLoop, original.fxLoop);
         QCOMPARE(loaded.powerSoak, original.powerSoak);
+
+        // Test de troncature à 64 caractères à l'écriture et relecture
+        PresetData longNamePreset = original;
+        longNamePreset.name = QString(80, 'A');
+        QString longPath = tempDir.filePath("long_name.gmp");
+        QVERIFY(Gm40Storage::saveSinglePreset(longPath, longNamePreset));
+        PresetData reloadedLong;
+        QVERIFY(Gm40Storage::loadSinglePreset(longPath, reloadedLong));
+        QCOMPARE(reloadedLong.name.length(), 64);
     }
 
     void testFullLibraryStorageGm40()
@@ -226,19 +246,25 @@ private slots:
 
     void testSysExChecksumsAndEncoding()
     {
+        // 1. Trame Paramètre unique (15 octets) : Channel -> Ultra (param 31 = 0x1F, val 126 = 0x00 0x7E)
+        // Log matériel vérifié : F0 00 20 44 00 10 00 09 00 04 1F 00 7E 68 F7
         QByteArray paramFrame = QByteArray::fromHex("F00020440010000900041F007E00F7");
         unsigned char csParam = computeHkChecksum(paramFrame, 4, 12);
         QCOMPARE(csParam, static_cast<unsigned char>(0x68));
 
+        // 2. Trame Requête Config Système (0x10) : F0 00 20 44 00 10 00 09 00 10 1D F7
         QByteArray reqConfig = QByteArray::fromHex("F000204400100009001000F7");
         QCOMPARE(computeHkChecksum(reqConfig, 4, 9), static_cast<unsigned char>(0x1D));
 
+        // 3. Trame Requête Edit Buffer (0x00) : F0 00 20 44 00 10 00 09 00 00 7F 7F 00 0D F7
         QByteArray reqEdit = QByteArray::fromHex("F00020440010000900007F7F0000F7");
         QCOMPARE(computeHkChecksum(reqEdit, 4, 12), static_cast<unsigned char>(0x0D));
 
+        // 4. Trame Requête All Presets Dump (0x01) : F0 00 20 44 00 10 00 09 00 01 0C F7
         QByteArray reqAll = QByteArray::fromHex("F000204400100009000100F7");
         QCOMPARE(computeHkChecksum(reqAll, 4, 9), static_cast<unsigned char>(0x0C));
 
+        // 5. Encodage 14-bit MSB/LSB (valeur 200 -> MSB = 1, LSB = 72)
         int val = 200;
         int msb = (val >> 7) & 0x7F;
         int lsb = val & 0x7F;
@@ -246,6 +272,7 @@ private slots:
         QCOMPARE(lsb, 72);
         QCOMPARE((msb * 128) + lsb, 200);
 
+        // 6. Vérification directe de Gm40MidiController::verifySysExChecksum (valide vs corrompu)
         QByteArray validLog = QByteArray::fromHex("F00020440010000A000439002615F7");
         QVERIFY(Gm40MidiController::verifySysExChecksum(
             reinterpret_cast<const unsigned char*>(validLog.constData()), validLog.size()));
@@ -260,6 +287,21 @@ private slots:
         QTemporaryDir tempDir;
         QVERIFY(tempDir.isValid());
 
+        // Témoin positif : fichier .gmp minimal valide avec une future clé inconnue -> doit être accepté
+        QString validMinPath = tempDir.filePath("valid_min.gmp");
+        QFile validFile(validMinPath);
+        QVERIFY(validFile.open(QIODevice::WriteOnly | QIODevice::Text));
+        QTextStream outValid(&validFile);
+        outValid << "[preset]\nname=ValidMin\ngain=100\nvolume=100\nchannelType=0\nfutureParam=42\n";
+        outValid.flush();
+        validFile.close();
+
+        PresetData validTarget;
+        QVERIFY(Gm40Storage::loadSinglePreset(validMinPath, validTarget));
+        QCOMPARE(validTarget.name, QString("ValidMin"));
+        QCOMPARE(validTarget.gain, 100);
+
+        // 1. Fichier .gm40 vide -> doit être rejeté
         QString emptyPath = tempDir.filePath("empty.gm40");
         QFile emptyFile(emptyPath);
         QVERIFY(emptyFile.open(QIODevice::WriteOnly));
@@ -268,6 +310,7 @@ private slots:
         QVector<PresetData> bank;
         QVERIFY(!Gm40Storage::loadLibrary(emptyPath, bank));
 
+        // 2. Fichier .gm40 tronqué (10 presets au lieu de 128) -> doit être rejeté
         QString truncPath = tempDir.filePath("truncated.gm40");
         QFile truncFile(truncPath);
         QVERIFY(truncFile.open(QIODevice::WriteOnly | QIODevice::Text));
@@ -277,20 +320,104 @@ private slots:
             p.number = i + 1;
             out << p.toIniBlock(true, i + 1);
         }
+        out.flush();
         truncFile.close();
         QVERIFY(!Gm40Storage::loadLibrary(truncPath, bank));
 
+        // 3. Fichier .gmp corrompu -> ne doit pas écraser le preset existant
         QString badGmpPath = tempDir.filePath("corrupt.gmp");
         QFile badGmp(badGmpPath);
         QVERIFY(badGmp.open(QIODevice::WriteOnly | QIODevice::Text));
         QTextStream outGmp(&badGmp);
         outGmp << "invalid garbage content\n";
+        outGmp.flush();
         badGmp.close();
 
         PresetData target;
         target.name = "Original Intact";
         QVERIFY(!Gm40Storage::loadSinglePreset(badGmpPath, target));
         QCOMPARE(target.name, QString("Original Intact"));
+
+        // 4. Fichier .gmp avec clé dupliquée -> doit être rejeté sans altérer target
+        QString dupKeyPath = tempDir.filePath("dup_key.gmp");
+        QFile dupFile(dupKeyPath);
+        QVERIFY(dupFile.open(QIODevice::WriteOnly | QIODevice::Text));
+        QTextStream outDup(&dupFile);
+        outDup << "[preset]\nname=Test\ngain=100\ngain=120\nvolume=100\nchannelType=0\n";
+        outDup.flush();
+        dupFile.close();
+        QVERIFY(!Gm40Storage::loadSinglePreset(dupKeyPath, target));
+        QCOMPARE(target.name, QString("Original Intact"));
+
+        // 5. Fichier .gmp sans champ obligatoire (volume manquant) -> doit être rejeté
+        QString missingFieldPath = tempDir.filePath("missing_vol.gmp");
+        QFile missFile(missingFieldPath);
+        QVERIFY(missFile.open(QIODevice::WriteOnly | QIODevice::Text));
+        QTextStream outMiss(&missFile);
+        outMiss << "[preset]\nname=Test\ngain=100\nchannelType=0\n";
+        outMiss.flush();
+        missFile.close();
+        QVERIFY(!Gm40Storage::loadSinglePreset(missingFieldPath, target));
+        QCOMPARE(target.name, QString("Original Intact"));
+        // 6. Préservation des clés futures (futureParam=42) après réécriture
+        QString roundTripFuturePath = tempDir.filePath("future_roundtrip.gmp");
+        QVERIFY(Gm40Storage::saveSinglePreset(roundTripFuturePath, validTarget));
+        PresetData reloadedFuture;
+        QVERIFY(Gm40Storage::loadSinglePreset(roundTripFuturePath, reloadedFuture));
+        QCOMPARE(reloadedFuture.extraFields.value("futureParam"), QString("42"));
+
+        // 7. Banque .gm40 avec clé dupliquée ou champ obligatoire manquant (channelType) -> rejetée
+        QVector<PresetData> validBank(128);
+        for (int i = 0; i < 128; ++i) validBank[i].number = i + 1;
+        QString badBankPath = tempDir.filePath("bad_bank.gm40");
+        QFile badBankFile(badBankPath);
+        QVERIFY(badBankFile.open(QIODevice::WriteOnly | QIODevice::Text));
+        QTextStream outBank(&badBankFile);
+        outBank << "[preset]\nnumber=1\nname=NoChannel\ngain=100\nvolume=100\n";
+        for (int i = 1; i < 128; ++i) outBank << validBank[i].toIniBlock(true, i + 1);
+        outBank.flush();
+        badBankFile.close();
+        QVERIFY(!Gm40Storage::loadLibrary(badBankPath, bank));
+        // 8. Banque .gm40 avec clé dupliquée -> rejetée
+        QString dupBankPath = tempDir.filePath("dup_bank.gm40");
+        QFile dupBankFile(dupBankPath);
+        QVERIFY(dupBankFile.open(QIODevice::WriteOnly | QIODevice::Text));
+        QTextStream outDupBank(&dupBankFile);
+        outDupBank << "[preset]\nnumber=1\nname=DupKey\ngain=100\ngain=150\nvolume=100\nchannelType=0\n";
+        for (int i = 1; i < 128; ++i) outDupBank << validBank[i].toIniBlock(true, i + 1);
+        outDupBank.flush();
+        dupBankFile.close();
+        QVERIFY(!Gm40Storage::loadLibrary(dupBankPath, bank));
+
+        // 9a. Valeur connue hors limites (gain=300) -> rejetée sans altérer target
+        QString badGainPath = tempDir.filePath("bad_gain.gmp");
+        QFile badGainFile(badGainPath);
+        QVERIFY(badGainFile.open(QIODevice::WriteOnly | QIODevice::Text));
+        QTextStream outBadGain(&badGainFile);
+        outBadGain << "[preset]\nnumber=1\nname=BadGain\ngain=300\nvolume=100\nchannelType=0\n";
+        outBadGain.flush();
+        badGainFile.close();
+        QVERIFY(!Gm40Storage::loadSinglePreset(badGainPath, target));
+        QCOMPARE(target.name, QString("Original Intact"));
+
+        // 9b. Numéro de slot hors limites (number=0) -> rejeté sans altérer target
+        QString badNumPath = tempDir.filePath("bad_num.gmp");
+        QFile badNumFile(badNumPath);
+        QVERIFY(badNumFile.open(QIODevice::WriteOnly | QIODevice::Text));
+        QTextStream outBadNum(&badNumFile);
+        outBadNum << "[preset]\nnumber=0\nname=BadNum\ngain=100\nvolume=100\nchannelType=0\n";
+        outBadNum.flush();
+        badNumFile.close();
+        QVERIFY(!Gm40Storage::loadSinglePreset(badNumPath, target));
+        QCOMPARE(target.name, QString("Original Intact"));
+
+        // 10. Clé inconnue dans une banque .gm40 complète -> préservée après saveLibrary + loadLibrary
+        validBank[0].extraFields.insert("futureBankFlag", "enabled");
+        QString futureBankPath = tempDir.filePath("future_bank.gm40");
+        QVERIFY(Gm40Storage::saveLibrary(futureBankPath, validBank));
+        QVector<PresetData> reloadedFutureBank;
+        QVERIFY(Gm40Storage::loadLibrary(futureBankPath, reloadedFutureBank));
+        QCOMPARE(reloadedFutureBank[0].extraFields.value("futureBankFlag"), QString("enabled"));
     }
 
     void testMalformedSysExFrames()
@@ -314,6 +441,7 @@ private slots:
         QSignalSpy spyRestoreFail(&midi, &Gm40MidiController::fullRestoreFailed);
         QSignalSpy spyBackupDone(&midi, &Gm40MidiController::fullBackupCompleted);
 
+        // 1. Simulation réception paramètre Volume -> 38 (trame réelle GM40)
         QByteArray volFrame = QByteArray::fromHex("F00020440010000A000439002615F7");
         midi.processIncomingSysEx(volFrame);
         QCOMPARE(spySync.count(), 1);
@@ -321,6 +449,7 @@ private slots:
         QCOMPARE(spyParam.at(0).at(0).toInt(), 57);
         QCOMPARE(spyParam.at(0).at(1).toInt(), 38);
 
+        // 2. Simulation Restore complet 128 presets avec 128 ACK (0x7F)
         QVector<PresetData> bank(128);
         midi.forceRestoreStartForTest(bank);
         QCOMPARE(spyProgress.count(), 1);
@@ -335,6 +464,7 @@ private slots:
         QCOMPARE(spyProgress.last().at(1).toInt(), 128);
         QCOMPARE(spyRestoreDone.count(), 1);
 
+        // 3. Simulation NAK répétés (4 NAK consécutifs -> arrêt propre après 3 retries)
         midi.forceRestoreStartForTest(bank);
         QByteArray nakFrame = QByteArray::fromHex("F00020440010000A004F00F7");
         for (int attempt = 0; attempt < 4; ++attempt) {
@@ -343,6 +473,7 @@ private slots:
         QCOMPARE(spyRestoreFail.count(), 1);
         QVERIFY(spyRestoreFail.at(0).at(0).toString().contains("Preset #1"));
 
+        // 4. Simulation Dump complet 4108 octets valide
         QByteArray fullDump(4108, 0x00);
         fullDump[0] = char(0xF0);
         fullDump[1] = char(0x00);
@@ -359,7 +490,8 @@ private slots:
 
         midi.processIncomingSysEx(fullDump);
         QCOMPARE(spyBackupDone.count(), 1);
-        QVector<PresetData> receivedBank = spyBackupDone.at(0).at(0).value<QVector<PresetData>>();
+        QVariant varBank = spyBackupDone.at(0).at(0);
+        QVector<PresetData> receivedBank = varBank.value<QVector<PresetData>>();
         QCOMPARE(receivedBank.size(), 128);
         QCOMPARE(receivedBank[0].gain, 200);
     }
@@ -374,26 +506,108 @@ private slots:
         Gm40MidiController controller;
         QSignalSpy spyConnected(&controller, &Gm40MidiController::connectionStateChanged);
         QSignalSpy spySynced(&controller, &Gm40MidiController::ampSynced);
+        QSignalSpy spyEditDump(&controller, &Gm40MidiController::singlePresetDumpReceived);
         QSignalSpy spyBackup(&controller, &Gm40MidiController::fullBackupCompleted);
         QSignalSpy spyRestore(&controller, &Gm40MidiController::fullRestoreCompleted);
-
+        // 1. Connexion réelle via ALSA Sequencer au port virtuel
         QVERIFY(controller.connectPorts(virtualAmp.portAddress, virtualAmp.portAddress));
         QCOMPARE(spyConnected.count(), 1);
-
-        controller.requestAmpState();
+        // 2. Test non-régression rallumage : réponse 0x50 seule -> déclenche requestAmpState() -> Edit Buffer 0x40
+        QByteArray cfg = QByteArray::fromHex("F00020440010000A0050030000F7");
+        cfg[12] = char(Gm40MidiController::computeChecksum(
+            reinterpret_cast<const unsigned char*>(cfg.constData()), 4, 11));
+        virtualAmp.sendSysEx(cfg);
         QVERIFY(spySynced.wait(1000));
-
+        QVERIFY(spyEditDump.wait(1000));
+        // 3. Backup complet 4108 octets via ALSA
         controller.startFullBackup(false);
         QVERIFY(spyBackup.wait(2000));
-        QVector<PresetData> dumped = spyBackup.at(0).at(0).value<QVector<PresetData>>();
+        QVariant varDumped = spyBackup.at(0).at(0);
+        QVector<PresetData> dumped = varDumped.value<QVector<PresetData>>();
         QCOMPARE(dumped.size(), 128);
         QCOMPARE(dumped[0].gain, 170);
-
+        // 4. Restore complet 128 presets avec 128 ACK via ALSA
         controller.startFullRestore(dumped);
         QVERIFY(spyRestore.wait(5000));
         QCOMPARE(virtualAmp.receivedPresetsCount, 128);
-
+        // 5. Test d'abandon propre si déconnexion pendant une restauration
+        bool connectedDuringFailureSignal = true;
+        connect(&controller, &Gm40MidiController::fullRestoreFailed, &controller, [&]() {
+            connectedDuringFailureSignal = controller.isConnected();
+        });
+        QSignalSpy spyRestoreAbort(&controller, &Gm40MidiController::fullRestoreFailed);
+        controller.forceRestoreStartForTest(dumped);
+        QVERIFY(controller.isBusy());
         controller.disconnectPorts();
+        QVERIFY(!controller.isBusy());
+        QCOMPARE(spyRestoreAbort.count(), 1);
+        QVERIFY(!connectedDuringFailureSignal);
+        QVERIFY(spyRestoreAbort.at(0).at(0).toString().contains("MIDI disconnected"));
+        // 6. Test d'abandon propre si déconnexion pendant un backup (askFilePath == true)
+        QVERIFY(controller.connectPorts(virtualAmp.portAddress, virtualAmp.portAddress));
+        QSignalSpy spyBackupAbort(&controller, &Gm40MidiController::fullBackupFailed);
+        controller.startFullBackup(true);
+        QVERIFY(controller.isBusy());
+        controller.disconnectPorts();
+        QVERIFY(!controller.isBusy());
+        QCOMPARE(spyBackupAbort.count(), 1);
+        QCOMPARE(spyBackupAbort.at(0).at(1).toBool(), true);
+    }
+    void testMainWindowUiStateRoundTrip()
+    {
+        MainWindow w;
+        w.m_globalPowerSoak = false;
+        w.m_globalPowerEq   = false;
+
+        PresetData expected;
+        expected.number        = 1;
+        expected.name          = "Test UI RoundTrip";
+        expected.channelType   = 84;   // Lead
+        expected.channelBoost  = 127;
+        expected.gain          = 185;
+        expected.volume        = 142;
+        expected.bass          = 110;
+        expected.mid           = 165;
+        expected.treble        = 190;
+        expected.resonance     = 95;
+        expected.presence      = 210;
+        expected.reverb        = 75;
+        expected.delayLevel    = 88;
+        expected.delayTime     = 120;
+        expected.delayFeedback = 64;
+        expected.modIntensity  = 173;  // Garde-fou régression modIntensity
+        expected.setModulation(2, 37); // Phaser, Rate 37
+        expected.noiseGate     = 127;
+        expected.fxLoop        = 127;
+        expected.powerSoak     = 64;   // 5W
+        expected.extraFields.insert("futureKey", "kept");
+
+        w.m_workingPresets[0] = expected;
+        w.m_currentPreset = 0;
+        w.applyPresetToUi(expected, false);
+
+        PresetData captured = w.captureCurrentUiState();
+
+        QCOMPARE(captured.name, expected.name);
+        QCOMPARE(captured.channelType, expected.channelType);
+        QCOMPARE(captured.channelBoost, expected.channelBoost);
+        QCOMPARE(captured.gain, expected.gain);
+        QCOMPARE(captured.volume, expected.volume);
+        QCOMPARE(captured.bass, expected.bass);
+        QCOMPARE(captured.mid, expected.mid);
+        QCOMPARE(captured.treble, expected.treble);
+        QCOMPARE(captured.resonance, expected.resonance);
+        QCOMPARE(captured.presence, expected.presence);
+        QCOMPARE(captured.reverb, expected.reverb);
+        QCOMPARE(captured.delayLevel, expected.delayLevel);
+        QCOMPARE(captured.delayTime, expected.delayTime);
+        QCOMPARE(captured.delayFeedback, expected.delayFeedback);
+        QCOMPARE(captured.modIntensity, expected.modIntensity);
+        QCOMPARE(captured.modType, expected.modType);
+        QCOMPARE(captured.noiseGate, expected.noiseGate);
+        QCOMPARE(captured.fxLoop, expected.fxLoop);
+        QCOMPARE(captured.powerSoak, expected.powerSoak);
+        QCOMPARE(captured.extraFields.value("futureKey"), QString("kept"));
     }
 };
 

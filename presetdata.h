@@ -3,6 +3,7 @@
 
 #include <QString>
 #include <QVector>
+#include <QMap>
 #include <QDir>
 #include <algorithm>
 #include <cmath>
@@ -13,6 +14,8 @@ inline QString appDefaultFallbackDir()
 }
 
 struct PresetData {
+    enum class KeyParseResult { Valid, Unknown, Invalid };
+
     int number = 1;
     QString name = "Empty preset";
     int modIntensity = 0;
@@ -33,6 +36,9 @@ struct PresetData {
     int gain = 128;
     int reverb = 0;
     int fxLoop = 0;
+
+    // Clés inconnues éventuelles d'une version future conservées lors d'une réécriture
+    QMap<QString, QString> extraFields;
 
     // --- Helpers de conversion normalisés ---
     int channelIndex() const {
@@ -79,44 +85,42 @@ struct PresetData {
                && fxLoop == 0;
     }
 
-    bool applyKeyValue(const QString &key, const QString &val) {
+    KeyParseResult applyKeyValue(const QString &key, const QString &val) {
         if (key == "name") {
-            if (val.isEmpty()) return false;
+            if (val.isEmpty()) return KeyParseResult::Invalid;
             name = val.left(64);
-            return true;
+            return KeyParseResult::Valid;
         }
         bool ok = false;
         int v = val.toInt(&ok);
-        if (!ok) return false;
 
         if (key == "number") {
-            if (v < 1 || v > 128) return false;
+            if (!ok || v < 1 || v > 128) return KeyParseResult::Invalid;
             number = v;
-            return true;
+            return KeyParseResult::Valid;
         }
 
-        if (v < 0 || v > 255) return false;
+        if (key == "modIntensity")       { if (!ok || v < 0 || v > 255) return KeyParseResult::Invalid; modIntensity  = v; return KeyParseResult::Valid; }
+        if (key == "powerSoak")          { if (!ok || v < 0 || v > 255) return KeyParseResult::Invalid; powerSoak     = v; return KeyParseResult::Valid; }
+        if (key == "delayTime")          { if (!ok || v < 0 || v > 255) return KeyParseResult::Invalid; delayTime     = v; return KeyParseResult::Valid; }
+        if (key == "channelType")        { if (!ok || v < 0 || v > 255) return KeyParseResult::Invalid; channelType   = v; return KeyParseResult::Valid; }
+        if (key == "noiseGate")          { if (!ok || v < 0 || v > 255) return KeyParseResult::Invalid; noiseGate     = v; return KeyParseResult::Valid; }
+        if (key == "channelBoost")       { if (!ok || v < 0 || v > 255) return KeyParseResult::Invalid; channelBoost  = v; return KeyParseResult::Valid; }
+        if (key == "bass")               { if (!ok || v < 0 || v > 255) return KeyParseResult::Invalid; bass          = v; return KeyParseResult::Valid; }
+        if (key == "mid")                { if (!ok || v < 0 || v > 255) return KeyParseResult::Invalid; mid           = v; return KeyParseResult::Valid; }
+        if (key == "treble")             { if (!ok || v < 0 || v > 255) return KeyParseResult::Invalid; treble        = v; return KeyParseResult::Valid; }
+        if (key == "modType")            { if (!ok || v < 0 || v > 255) return KeyParseResult::Invalid; modType       = v; return KeyParseResult::Valid; }
+        if (key == "resonance")          { if (!ok || v < 0 || v > 255) return KeyParseResult::Invalid; resonance     = v; return KeyParseResult::Valid; }
+        if (key == "presence")           { if (!ok || v < 0 || v > 255) return KeyParseResult::Invalid; presence      = v; return KeyParseResult::Valid; }
+        if (key == "delayFeedback")      { if (!ok || v < 0 || v > 255) return KeyParseResult::Invalid; delayFeedback = v; return KeyParseResult::Valid; }
+        if (key == "volume")             { if (!ok || v < 0 || v > 255) return KeyParseResult::Invalid; volume        = v; return KeyParseResult::Valid; }
+        if (key == "delayLevel")         { if (!ok || v < 0 || v > 255) return KeyParseResult::Invalid; delayLevel    = v; return KeyParseResult::Valid; }
+        if (key == "gain")               { if (!ok || v < 0 || v > 255) return KeyParseResult::Invalid; gain          = v; return KeyParseResult::Valid; }
+        if (key == "reverb")             { if (!ok || v < 0 || v > 255) return KeyParseResult::Invalid; reverb        = v; return KeyParseResult::Valid; }
+        if (key == "fxLoop")             { if (!ok || v < 0 || v > 255) return KeyParseResult::Invalid; fxLoop        = v; return KeyParseResult::Valid; }
 
-        if (key == "modIntensity")       { modIntensity  = v; return true; }
-        if (key == "powerSoak")          { powerSoak     = v; return true; }
-        if (key == "delayTime")          { delayTime     = v; return true; }
-        if (key == "channelType")        { channelType   = v; return true; }
-        if (key == "noiseGate")          { noiseGate     = v; return true; }
-        if (key == "channelBoost")       { channelBoost  = v; return true; }
-        if (key == "bass")               { bass          = v; return true; }
-        if (key == "mid")                { mid           = v; return true; }
-        if (key == "treble")             { treble        = v; return true; }
-        if (key == "modType")            { modType       = v; return true; }
-        if (key == "resonance")          { resonance     = v; return true; }
-        if (key == "presence")           { presence      = v; return true; }
-        if (key == "delayFeedback")      { delayFeedback = v; return true; }
-        if (key == "volume")             { volume        = v; return true; }
-        if (key == "delayLevel")         { delayLevel    = v; return true; }
-        if (key == "gain")               { gain          = v; return true; }
-        if (key == "reverb")             { reverb        = v; return true; }
-        if (key == "fxLoop")             { fxLoop        = v; return true; }
-
-        return false;
+        extraFields.insert(key, val);
+        return KeyParseResult::Unknown;
     }
 
     QString toIniBlock(bool includeNumber, int slotNumber = 1) const {
@@ -164,9 +168,12 @@ struct PresetData {
                    .arg(gain)
                    .arg(reverb)
                    .arg(fxLoop);
+
+        for (auto it = extraFields.cbegin(); it != extraFields.cend(); ++it) {
+            out += QString("%1=%2\n").arg(it.key(), it.value());
+        }
         return out;
     }
-
 };
 
 inline int graphToDelayMs(int v)

@@ -69,8 +69,10 @@ bool Gm40Storage::loadLibrary(const QString &filePath, QVector<PresetData> &pres
             QString key = line.left(eqPos).trimmed();
             QString val = line.mid(eqPos + 1).trimmed();
 
-            if (seenKeys.contains(key)) return false; // Clé dupliquée dans le même bloc
-            if (!current.applyKeyValue(key, val)) return false; // Clé inconnue ou valeur hors limites
+            if (seenKeys.contains(key)) return false; // Clé dupliquée dans le même bloc interdite
+            if (current.applyKeyValue(key, val) == PresetData::KeyParseResult::Invalid) {
+                return false; // Valeur hors limites ou malformée
+            }
 
             seenKeys.insert(key);
             if (key == "number") {
@@ -84,7 +86,7 @@ bool Gm40Storage::loadLibrary(const QString &filePath, QVector<PresetData> &pres
     if (!commitCurrentBlock()) return false;
 
     for (int i = 0; i < 128; ++i) {
-        if (!slotLoaded[i]) return false;
+        if (!slotLoaded[i]) return false; // Les 128 slots doivent être présents
     }
 
     presets = tempPresets;
@@ -116,6 +118,7 @@ bool Gm40Storage::loadSinglePreset(const QString &filePath, PresetData &preset)
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return false;
 
     PresetData temp = preset;
+    temp.extraFields.clear();
     int preservedNumber = preset.number;
     bool hasPresetHeader = false;
     QSet<QString> seenKeys;
@@ -126,7 +129,7 @@ bool Gm40Storage::loadSinglePreset(const QString &filePath, PresetData &preset)
         if (line.isEmpty() || line.startsWith(';') || line.startsWith('#')) continue;
 
         if (line == "[preset]") {
-            if (hasPresetHeader) return false; // Un seul bloc [preset] autorisé dans un .gmp
+            if (hasPresetHeader) return false; // Un seul bloc [preset] autorisé par fichier .gmp
             hasPresetHeader = true;
             continue;
         }
@@ -138,7 +141,9 @@ bool Gm40Storage::loadSinglePreset(const QString &filePath, PresetData &preset)
         QString val = line.mid(eqPos + 1).trimmed();
 
         if (seenKeys.contains(key)) return false; // Clé dupliquée interdite
-        if (!temp.applyKeyValue(key, val)) return false; // Valide aussi number=1..128 s'il est présent
+        if (temp.applyKeyValue(key, val) == PresetData::KeyParseResult::Invalid) {
+            return false; // Valeur hors limites ou malformée (y compris number=1..128)
+        }
 
         seenKeys.insert(key);
     }

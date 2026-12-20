@@ -55,26 +55,26 @@ Gm40MidiController::Gm40MidiController(QObject *parent)
 
         m_restoreRetries++;
         if (m_restoreRetries > MAX_RESTORE_RETRIES) {
-            int failedSlot = m_restoreIndex + 1;
-            m_isRestoring = false;
-            m_restoreTimeoutTimer.stop();
-            QString err = QString("Restore aborted on Preset #%1 after %2 retries (no ACK from amplifier).")
-                              .arg(failedSlot)
-                              .arg(MAX_RESTORE_RETRIES);
-            emit logMessage(QString("<font color='#ff4d4d'>❌ %1</font>").arg(err));
-            emit fullRestoreFailed(err);
+            abortRestore(QString("Restore aborted on Preset #%1 after %2 retries (no ACK from amplifier).")
+                             .arg(m_restoreIndex + 1)
+                             .arg(MAX_RESTORE_RETRIES));
             return;
         }
 
         const PresetData &p = m_restoreQueue[m_restoreIndex];
         sendPreset(m_restoreIndex, p, p, m_restoreIndex);
+        if (!m_seq) {
+            abortRestore(restoreDisconnectedReason(m_restoreIndex + 1));
+        }
     });
 }
 
 Gm40MidiController::~Gm40MidiController()
 {
+    blockSignals(true);
     disconnectPorts();
 }
+
 
 unsigned char Gm40MidiController::computeChecksum(const unsigned char *data, int startIdx, int endIdx)
 {
@@ -203,9 +203,15 @@ void Gm40MidiController::disconnectPorts()
     m_sysexRxTimeoutTimer.stop();
     m_backupTimeoutTimer.stop();
     m_restoreTimeoutTimer.stop();
+    m_sysexRxBuffer.clear();
+
+    bool wasBackingUp = m_isBackingUp;
+    bool backupAskPath = m_backupAskFilePath;
+    bool wasRestoring = m_isRestoring;
+    int restoreSlot = m_restoreIndex + 1;
+
     m_isBackingUp = false;
     m_isRestoring = false;
-    m_sysexRxBuffer.clear();
 
     bool wasConnected = (m_seq != nullptr);
     if (m_seq) {
@@ -218,41 +224,71 @@ void Gm40MidiController::disconnectPorts()
         emit logMessage("<font color='#ffb52c'>🟡 MIDI disconnected.</font>");
         emit connectionStateChanged(false);
     }
+
+    if (wasBackingUp) {
+        emit logMessage("<font color='#ff4d4d'>❌ Backup aborted: MIDI disconnected.</font>");
+        emit fullBackupFailed("Backup aborted: MIDI disconnected.", backupAskPath);
+    }
+    if (wasRestoring) {
+        QString reason = restoreDisconnectedReason(restoreSlot);
+        emit logMessage(QString("<font color='#ff4d4d'>❌ %1</font>").arg(reason));
+        emit fullRestoreFailed(reason);
+    }
 }
+
 
 bool Gm40MidiController::outputAlsaEvent(snd_seq_event_t &ev, const char *contextLabel)
 {
     if (!m_seq) return false;
 
+    // Étape 1 : Insérer l'événement dans le tampon ALSA (réessai uniquement si non accepté)
     int err = 0;
+    bool queued = false;
     for (int attempt = 0; attempt < 3; ++attempt) {
         err = snd_seq_event_output(m_seq, &ev);
         if (err >= 0) {
-            err = snd_seq_drain_output(m_seq);
-            if (err >= 0) return true;
+            queued = true;
+            break;
         }
         if (err != -EAGAIN) break;
         snd_seq_drain_output(m_seq);
     }
 
-    emit logMessage(QString("<font color='#ff4d4d'>❌ ALSA MIDI %1 error: %2</font>")
-                        .arg(contextLabel, QString::fromLocal8Bit(snd_strerror(err))));
-    if (err != -EAGAIN) {
-        disconnectPorts();
+    if (!queued) {
+        emit logMessage(QString("<font color='#ff4d4d'>❌ ALSA MIDI %1 queue error: %2</font>")
+                            .arg(contextLabel, QString::fromLocal8Bit(snd_strerror(err))));
+        if (err != -EAGAIN) disconnectPorts();
+        return false;
     }
+
+    // Étape 2 : Vider le tampon vers le matériel sans jamais réinsérer l'événement déjà accepté
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        err = snd_seq_drain_output(m_seq);
+        if (err >= 0) return true;
+        if (err != -EAGAIN) break;
+    }
+
+    if (err == -EAGAIN) {
+        // L'événement est déjà en file ALSA et partira au prochain cycle
+        return true;
+    }
+
+    emit logMessage(QString("<font color='#ff4d4d'>❌ ALSA MIDI %1 drain error: %2</font>")
+                        .arg(contextLabel, QString::fromLocal8Bit(snd_strerror(err))));
+    disconnectPorts();
     return false;
 }
 
-void Gm40MidiController::sendRawSysEx(const unsigned char *bytes, size_t size)
+bool Gm40MidiController::sendRawSysEx(const unsigned char *bytes, size_t size)
 {
-    if (!m_seq) return;
+    if (!m_seq) return false;
     snd_seq_event_t ev;
     snd_seq_ev_clear(&ev);
     snd_seq_ev_set_source(&ev, m_localPort);
     snd_seq_ev_set_subs(&ev);
     snd_seq_ev_set_direct(&ev);
     snd_seq_ev_set_sysex(&ev, size, const_cast<unsigned char*>(bytes));
-    outputAlsaEvent(ev, "SysEx");
+    return outputAlsaEvent(ev, "SysEx");
 }
 
 void Gm40MidiController::sendParameter(int paramId, int value255)
@@ -261,7 +297,6 @@ void Gm40MidiController::sendParameter(int paramId, int value255)
 
     int clamped = std::clamp(value255, 0, 255);
 
-    // Si un autre paramètre était en file d'attente, on l'envoie immédiatement avant de changer de cible
     if (m_pendingParamId != -1 && m_pendingParamId != paramId) {
         flushPendingParameter();
     }
@@ -352,9 +387,9 @@ void Gm40MidiController::sendSystemConfig(bool globalSoak, bool globalEq, int mu
     sendRawSysEx(sysex, sizeof(sysex));
 }
 
-void Gm40MidiController::sendPreset(int slotIndex, const PresetData &p, const PresetData &refPreset, int currentPresetFallback)
+bool Gm40MidiController::sendPreset(int slotIndex, const PresetData &p, const PresetData &refPreset, int currentPresetFallback)
 {
-    if (!m_seq) return;
+    if (!m_seq) return false;
     flushPendingParameter();
 
     bool isEditBuffer = (slotIndex < 0);
@@ -425,9 +460,8 @@ void Gm40MidiController::sendPreset(int slotIndex, const PresetData &p, const Pr
     sysex.append(char(cs));
     sysex.append(char(0xF7));
 
-    sendRawSysEx(reinterpret_cast<const unsigned char*>(sysex.constData()), size_t(sysex.size()));
+    return sendRawSysEx(reinterpret_cast<const unsigned char*>(sysex.constData()), size_t(sysex.size()));
 }
-
 void Gm40MidiController::requestAmpState()
 {
     if (!m_seq || isBusy()) return;
@@ -449,7 +483,6 @@ void Gm40MidiController::requestAmpState()
     emit logMessage("<font color='#45e28a'>🔄 Sync request sent (Config 0x10 + Edit Buffer 0x00)...</font>");
 }
 
-
 void Gm40MidiController::startFullBackup(bool askFilePath)
 {
     if (!m_seq || isBusy()) return;
@@ -470,6 +503,16 @@ void Gm40MidiController::startFullBackup(bool askFilePath)
     m_backupTimeoutTimer.start(4000);
 }
 
+void Gm40MidiController::abortRestore(const QString &reason)
+{
+    if (!m_isRestoring) return;
+    m_isRestoring = false;
+    m_restoreTimeoutTimer.stop();
+    emit logMessage(QString("<font color='#ff4d4d'>❌ %1</font>").arg(reason));
+    emit fullRestoreFailed(reason);
+}
+
+
 void Gm40MidiController::startFullRestore(const PresetList &presets)
 {
     if (!m_seq || isBusy() || presets.size() < 128) return;
@@ -480,9 +523,15 @@ void Gm40MidiController::startFullRestore(const PresetList &presets)
     m_restoreIndex = 0;
     m_restoreRetries = 0;
     emit restoreProgress(1, 128);
+
     sendPreset(0, m_restoreQueue[0], m_restoreQueue[0], 0);
+    if (!m_seq) {
+        abortRestore(restoreDisconnectedReason(m_restoreIndex + 1));
+        return;
+    }
     m_restoreTimeoutTimer.start(1000);
 }
+
 void Gm40MidiController::forceRestoreStartForTest(const QVector<PresetData> &presets)
 {
     if (presets.size() < 128) return;
@@ -512,13 +561,11 @@ void Gm40MidiController::processIncomingSysEx(const QByteArray &frame)
     if (!m_isAmpSynced) {
         m_isAmpSynced = true;
         m_ampPollTimer.stop();
-        // Si cette première réponse n'est pas déjà un dump complet d'Edit Buffer (47 octets), on demande l'état complet
         if (len != 47 && !m_isBackingUp && !m_isRestoring) {
             QTimer::singleShot(100, this, &Gm40MidiController::requestAmpState);
         }
     }
 
-    // Filtre anti-écho par paramètre : ignore les retours retardés tant que le paramètre est en cours d'envoi (< 250 ms)
     if (len == 15 && data[9] == 0x04) {
         int paramId = data[10];
         if (m_pendingParamId == paramId) {
@@ -528,7 +575,6 @@ void Gm40MidiController::processIncomingSysEx(const QByteArray &frame)
             return;
         }
     }
-
     if (data[9] == 0x41 && len >= 4108) {
         m_backupTimeoutTimer.stop();
         m_isBackingUp = false;
@@ -582,8 +628,14 @@ void Gm40MidiController::processIncomingSysEx(const QByteArray &frame)
                 if (m_restoreIndex < 128) {
                     emit restoreProgress(m_restoreIndex + 1, 128);
                     const PresetData &p = m_restoreQueue[m_restoreIndex];
-                    sendPreset(m_restoreIndex, p, p, m_restoreIndex);
-                    if (m_seq) m_restoreTimeoutTimer.start(1000);
+                    if (m_seq) {
+                        sendPreset(m_restoreIndex, p, p, m_restoreIndex);
+                        if (!m_seq) {
+                            abortRestore(restoreDisconnectedReason(m_restoreIndex + 1));
+                            return;
+                        }
+                        m_restoreTimeoutTimer.start(1000);
+                    }
                 } else {
                     m_isRestoring = false;
                     m_restoreTimeoutTimer.stop();
@@ -593,18 +645,19 @@ void Gm40MidiController::processIncomingSysEx(const QByteArray &frame)
             } else {
                 m_restoreRetries++;
                 if (m_restoreRetries > MAX_RESTORE_RETRIES) {
-                    int failedSlot = m_restoreIndex + 1;
-                    m_isRestoring = false;
-                    m_restoreTimeoutTimer.stop();
-                    QString err = QString("Restore failed: amplifier returned NAK on Preset #%1 (%2 retries).")
-                                      .arg(failedSlot)
-                                      .arg(MAX_RESTORE_RETRIES);
-                    emit logMessage(QString("<font color='#ff4d4d'>❌ %1</font>").arg(err));
-                    emit fullRestoreFailed(err);
+                    abortRestore(QString("Restore failed: amplifier returned NAK on Preset #%1 (%2 retries).")
+                                     .arg(m_restoreIndex + 1)
+                                     .arg(MAX_RESTORE_RETRIES));
                 } else {
                     const PresetData &p = m_restoreQueue[m_restoreIndex];
-                    sendPreset(m_restoreIndex, p, p, m_restoreIndex);
-                    if (m_seq) m_restoreTimeoutTimer.start(1000);
+                    if (m_seq) {
+                        sendPreset(m_restoreIndex, p, p, m_restoreIndex);
+                        if (!m_seq) {
+                            abortRestore(restoreDisconnectedReason(m_restoreIndex + 1));
+                            return;
+                        }
+                        m_restoreTimeoutTimer.start(1000);
+                    }
                 }
             }
         }
@@ -721,3 +774,4 @@ QString Gm40MidiController::formatSysExLog(int paramID, int value255) const
     default: return QString("Parameter #%1 -> %2").arg(paramID).arg(value255);
     }
 }
+

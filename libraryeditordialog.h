@@ -34,6 +34,8 @@ protected:
 private:
     Ui::LibraryEditorDialog *ui;
 
+    QString promptPresetName(const QString &title, const QString &label, const QString &initial, bool *ok);
+
     QVector<PresetData> m_leftPresets;
     QVector<PresetData> m_rightPresets;
     QString m_leftPath;

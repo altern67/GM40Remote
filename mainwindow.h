@@ -167,6 +167,8 @@ private:
     Ui::MainWindow *ui;
     Gm40MidiController *m_midi = nullptr;
 
+    friend class TestGm40;
+
     QButtonGroup *m_powerSoakGroup = nullptr;
     int m_currentPreset = 0;
     int m_lastChannelIndex = 0;
@@ -187,6 +189,10 @@ private:
     bool m_globalPowerSoak = false;
     bool m_globalPowerEq = false;
     int m_channelCompPct = 50;
+    bool m_hasChannelCompRef = false;
+    bool m_refWasHighGain = false;
+    int m_refGain = 128;
+    int m_refVolume = 128;
     int m_lastMutesByte = 0;
 
     // Raccourcis clavier

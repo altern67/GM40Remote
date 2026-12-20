@@ -51,7 +51,7 @@ public:
     void sendParameter(int paramId, int value255);
     void sendProgramChange(int program);
     void sendSystemConfig(bool globalSoak, bool globalEq, int mutesByte);
-    void sendPreset(int slotIndex, const PresetData &preset, const PresetData &referencePreset, int currentPresetFallback);
+    bool sendPreset(int slotIndex, const PresetData &preset, const PresetData &referencePreset, int currentPresetFallback);
     void requestAmpState();
 
     void startFullBackup(bool askFilePath);
@@ -121,7 +121,11 @@ private:
     QTimer m_restoreTimeoutTimer;
 
     static bool parsePort(const QString &value, int &client, int &port);
-    void sendRawSysEx(const unsigned char *bytes, size_t size);
+    bool sendRawSysEx(const unsigned char *bytes, size_t size);
+    void abortRestore(const QString &reason);
+    static QString restoreDisconnectedReason(int slot1Based) {
+        return QString("Restore aborted on Preset #%1 (MIDI disconnected).").arg(slot1Based);
+    }
     QString formatSysExLog(int paramId, int value255) const;
 };
 

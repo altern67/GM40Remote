@@ -139,43 +139,51 @@ QGroupBox::title {
                <property name="horizontalSpacing">
                 <number>1</number>
                </property>
-               <item row="0" column="5" alignment="Qt::AlignmentFlag::AlignTop">
-                <widget class="QLabel" name="scriptLogo_2">
-                 <property name="enabled">
-                  <bool>true</bool>
-                 </property>
-                 <property name="sizePolicy">
-                  <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
-                   <horstretch>0</horstretch>
-                   <verstretch>0</verstretch>
-                  </sizepolicy>
-                 </property>
-                 <property name="minimumSize">
-                  <size>
-                   <width>128</width>
-                   <height>36</height>
-                  </size>
-                 </property>
-                 <property name="maximumSize">
-                  <size>
-                   <width>0</width>
-                   <height>0</height>
-                  </size>
-                 </property>
-                 <property name="frameShape">
-                  <enum>QFrame::Shape::NoFrame</enum>
-                 </property>
-                 <property name="pixmap">
-                  <pixmap resource="ressources.qrc">:/img/handk.png</pixmap>
-                 </property>
-                 <property name="scaledContents">
-                  <bool>true</bool>
-                 </property>
-                 <property name="alignment">
-                  <set>Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignTop</set>
-                 </property>
-                </widget>
-               </item>
+
+<item row="0" column="5" alignment="Qt::AlignmentFlag::AlignTop">
+ <widget class="QLabel" name="scriptLogo_2">
+  <property name="enabled">
+   <bool>true</bool>
+  </property>
+  <property name="sizePolicy">
+   <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+    <horstretch>0</horstretch>
+    <verstretch>0</verstretch>
+   </sizepolicy>
+  </property>
+  <property name="minimumSize">
+   <size>
+    <width>128</width>
+    <height>36</height>
+   </size>
+  </property>
+  <property name="maximumSize">
+   <size>
+    <width>128</width>
+    <height>36</height>
+   </size>
+  </property>
+  <property name="toolTip">
+   <string>Hughes &amp; Visit Hughes &amp; Kettner website (use help menu)</string>
+  </property>
+  <property name="frameShape">
+   <enum>QFrame::Shape::NoFrame</enum>
+  </property>
+  <property name="pixmap">
+   <pixmap resource="ressources.qrc">:/img/handk.png</pixmap>
+  </property>
+  <property name="scaledContents">
+   <bool>true</bool>
+  </property>
+  <property name="alignment">
+   <set>Qt::AlignmentFlag::AlignHCenter|Qt::AlignmentFlag::AlignTop</set>
+  </property>
+ </widget>
+</item>
+
+
+
+
                <item row="0" column="6">
                 <spacer name="horizontalSpacer">
                  <property name="orientation">
@@ -260,13 +268,27 @@ QGroupBox::title {
                   <string>Click to edit the current preset name (press Enter to confirm)</string>
                  </property>
                  <property name="styleSheet">
-                  <string notr="true">background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2a0404, stop:0.5 #4a0808, stop:1 #240303);
-color: #ff2a2a;
-border: 1px solid #8c6239;
-border-radius: 10px;
-font-family: &quot;DSEG14 Classic&quot;;
-font-size: 18px;
-padding: 2px 8px;
+                  <string notr="true">QLineEdit#presetDisplay {
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2a0404, stop:0.5 #4a0808, stop:1 #240303);
+    color: #ff2a2a;
+    border: 1px solid #8c6239;
+    border-radius: 10px;
+    font-family: &quot;DSEG14 Classic&quot;;
+    font-size: 18px;
+    padding: 2px 8px;
+}
+
+QLineEdit#presetDisplay QToolTip {
+    font-family: Sans-Serif;
+    font-size: 12px;
+    font-weight: normal;
+    font-style: normal;
+    background-color: #1e2430;
+    color: #e0e6ed;
+    border: 1px solid #168de0;
+    padding: 4px 8px;
+    border-radius: 4px;
+}
 </string>
                  </property>
                  <property name="text">
