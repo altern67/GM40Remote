@@ -567,10 +567,32 @@ void MainWindow::setupMidiConnections()
     });
 
     connect(m_midi, &Gm40MidiController::fullBackupCompleted, this, [this](const QVector<PresetData> &presets, bool askFilePath) {
-        m_workingPresets = presets;
-        m_originalPresets = presets;
+        QVector<PresetData> factoryFallback;
+        Gm40Storage::loadLibrary(":/factory.gm40", factoryFallback);
+
+        QVector<PresetData> merged = presets;
+        for (int i = 0; i < merged.size(); ++i) {
+            QString existingName = (i < m_workingPresets.size()) ? m_workingPresets[i].name.trimmed() : QString();
+            bool hasCustomName = !existingName.isEmpty() &&
+                                 existingName.compare("Empty preset", Qt::CaseInsensitive) != 0 &&
+                                 existingName != QString("Preset %1").arg(i + 1);
+
+            if (hasCustomName) {
+                merged[i].name = existingName;
+            } else if (i < factoryFallback.size() && !factoryFallback[i].name.isEmpty()) {
+                merged[i].name = factoryFallback[i].name;
+            }
+
+            if (i < m_workingPresets.size()) {
+                merged[i].extraFields = m_workingPresets[i].extraFields;
+            }
+        }
+
+        m_workingPresets = merged;
+        m_originalPresets = merged;
         ui->btnBackup->setEnabled(true);
         applyPresetToUi(currentWorkingPreset(), false);
+        updatePresetDisplay();
         ui->lblCompStatus->setText("Original ●   Modified ○");
         ui->btnCompare->setEnabled(false);
 
