@@ -159,7 +159,7 @@ void LibraryEditorDialog::done(int r)
         msg.setText("You have unsaved changes in the Library Editor.\nWhat would you like to do?");
 
         QPushButton *btnSave    = msg.addButton("Save", QMessageBox::AcceptRole);
-        QPushButton *btnDiscard = msg.addButton("Discard Changes", QMessageBox::DestructiveRole);
+        msg.addButton("Discard Changes", QMessageBox::DestructiveRole);
         QPushButton *btnCancel  = msg.addButton("Cancel", QMessageBox::RejectRole);
         msg.setDefaultButton(btnSave);
 

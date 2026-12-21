@@ -15,6 +15,22 @@ Gm40MidiController::Gm40MidiController(QObject *parent)
     m_paramThrottleTimer.setSingleShot(true);
     connect(&m_paramThrottleTimer, &QTimer::timeout, this, &Gm40MidiController::flushPendingParameter);
 
+    // Surveillance du débranchement USB/MIDI à chaud (1 s)
+    connect(&m_portWatchdogTimer, &QTimer::timeout, this, [this]() {
+        if (!m_seq || m_inClient < 0 || m_outClient < 0) return;
+
+        snd_seq_port_info_t *pInfo;
+        snd_seq_port_info_alloca(&pInfo);
+
+        bool inAlive  = (snd_seq_get_any_port_info(m_seq, m_inClient, m_inPort, pInfo) >= 0);
+        bool outAlive = (snd_seq_get_any_port_info(m_seq, m_outClient, m_outPort, pInfo) >= 0);
+
+        if (!inAlive || !outAlive) {
+            emit logMessage("<font color='#ff4d4d'>❌ Hardware MIDI interface disconnected or powered off.</font>");
+            disconnectPorts();
+        }
+    });
+
     // Interroge discrètement l'ampli toutes les 2s tant qu'il n'a pas répondu (détection à l'allumage)
     connect(&m_ampPollTimer, &QTimer::timeout, this, [this]() {
         if (!m_seq || m_isAmpSynced) {
@@ -182,10 +198,16 @@ bool Gm40MidiController::connectPorts(const QString &inPortId, const QString &ou
         return false;
     }
 
+    m_inClient = inClient;
+    m_inPort = inPort;
+    m_outClient = outClient;
+    m_outPort = outPort;
+
     m_sysexRxBuffer.clear();
     m_isAmpSynced = false;
     m_pollTimer.start(10);
     m_ampPollTimer.start(2000);
+    m_portWatchdogTimer.start(1000);
     emit logMessage("<font color='#45e28a'>🟢 MIDI connection established with hardware interface.</font>");
     emit connectionStateChanged(true);
     return true;
@@ -193,6 +215,12 @@ bool Gm40MidiController::connectPorts(const QString &inPortId, const QString &ou
 
 void Gm40MidiController::disconnectPorts()
 {
+    m_portWatchdogTimer.stop();
+    m_inClient = -1;
+    m_inPort = -1;
+    m_outClient = -1;
+    m_outPort = -1;
+
     m_ampPollTimer.stop();
     m_isAmpSynced = false;
     m_paramThrottleTimer.stop();

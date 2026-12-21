@@ -1,4 +1,4 @@
-#include <QtTest>
+#include <QTest>
 #include <QTemporaryDir>
 #include <QFile>
 #include <QSignalSpy>
@@ -510,9 +510,11 @@ private slots:
         QSignalSpy spyEditDump(&controller, &Gm40MidiController::singlePresetDumpReceived);
         QSignalSpy spyBackup(&controller, &Gm40MidiController::fullBackupCompleted);
         QSignalSpy spyRestore(&controller, &Gm40MidiController::fullRestoreCompleted);
+
         // 1. Connexion réelle via ALSA Sequencer au port virtuel
         QVERIFY(controller.connectPorts(virtualAmp.portAddress, virtualAmp.portAddress));
         QCOMPARE(spyConnected.count(), 1);
+
         // 2. Test non-régression rallumage : réponse 0x50 seule -> déclenche requestAmpState() -> Edit Buffer 0x40
         QByteArray cfg = QByteArray::fromHex("F00020440010000A0050030000F7");
         cfg[12] = char(Gm40MidiController::computeChecksum(
@@ -520,6 +522,7 @@ private slots:
         virtualAmp.sendSysEx(cfg);
         QVERIFY(spySynced.wait(1000));
         QVERIFY(spyEditDump.wait(1000));
+
         // 3. Backup complet 4108 octets via ALSA
         controller.startFullBackup(false);
         QVERIFY(spyBackup.wait(2000));
@@ -527,10 +530,12 @@ private slots:
         QVector<PresetData> dumped = varDumped.value<QVector<PresetData>>();
         QCOMPARE(dumped.size(), 128);
         QCOMPARE(dumped[0].gain, 170);
+
         // 4. Restore complet 128 presets avec 128 ACK via ALSA
         controller.startFullRestore(dumped);
         QVERIFY(spyRestore.wait(5000));
         QCOMPARE(virtualAmp.receivedPresetsCount, 128);
+
         // 5. Test d'abandon propre si déconnexion pendant une restauration
         bool connectedDuringFailureSignal = true;
         connect(&controller, &Gm40MidiController::fullRestoreFailed, &controller, [&]() {
@@ -544,6 +549,7 @@ private slots:
         QCOMPARE(spyRestoreAbort.count(), 1);
         QVERIFY(!connectedDuringFailureSignal);
         QVERIFY(spyRestoreAbort.at(0).at(0).toString().contains("MIDI disconnected"));
+
         // 6. Test d'abandon propre si déconnexion pendant un backup (askFilePath == true)
         QVERIFY(controller.connectPorts(virtualAmp.portAddress, virtualAmp.portAddress));
         QSignalSpy spyBackupAbort(&controller, &Gm40MidiController::fullBackupFailed);
@@ -553,7 +559,21 @@ private slots:
         QVERIFY(!controller.isBusy());
         QCOMPARE(spyBackupAbort.count(), 1);
         QCOMPARE(spyBackupAbort.at(0).at(1).toBool(), true);
+
+        // 7. Test détection automatique de débranchement USB/MIDI à chaud (watchdog 1s)
+        auto *hotPlugAmp = new VirtualGm40Amp();
+        QVERIFY(!hotPlugAmp->portAddress.isEmpty());
+        QVERIFY(controller.connectPorts(hotPlugAmp->portAddress, hotPlugAmp->portAddress));
+        QVERIFY(controller.isConnected());
+
+        spyConnected.clear();
+        delete hotPlugAmp; // Simule le débranchement physique du câble USB
+        QVERIFY(spyConnected.wait(2000));
+        QCOMPARE(spyConnected.count(), 1);
+        QCOMPARE(spyConnected.at(0).at(0).toBool(), false);
+        QVERIFY(!controller.isConnected());
     }
+
     void testMainWindowUiStateRoundTrip()
     {
         MainWindow w;
@@ -661,7 +681,7 @@ private slots:
             emit w.m_midi->parameterReceived(57, baseVol + step);
             QVERIFY(!w.m_hasChannelCompRef);
         }
-        // Vérification que la coupure des interrupteurs d'effets force bien les niveaux capturés à 0
+        // Vérification qu'un mute temporaire des interrupteurs d'effets n'écrase pas les niveaux enregistrés
         w.applyPresetToUi(expected, false);
         if (auto *btnMod = w.ui->remotePanel->findChild<QToolButton*>("btnModSwitch")) {
             QSignalBlocker bMod(btnMod);
@@ -676,11 +696,58 @@ private slots:
             w.ui->btnReverbSwitch->setChecked(false);
         }
 
-        PresetData capturedBypassed = w.captureCurrentUiState();
-        QCOMPARE(capturedBypassed.modIntensity, 0);
-        QCOMPARE(capturedBypassed.delayLevel, 0);
-        QCOMPARE(capturedBypassed.reverb, 0);
+        PresetData capturedMuted = w.captureCurrentUiState();
+        QCOMPARE(capturedMuted.modIntensity, expected.modIntensity);
+        QCOMPARE(capturedMuted.delayLevel, expected.delayLevel);
+        QCOMPARE(capturedMuted.reverb, expected.reverb);
 
+        // Vérification de la mise à jour de m_lastMutesByte lors des bascules d'interrupteurs
+        w.applyPresetToUi(expected, false); // Réarme tous les interrupteurs à ON
+        w.m_lastMutesByte = 0;
+
+        w.ui->btnMute->setChecked(true);
+        QCOMPARE(w.m_lastMutesByte & 0x01, 0x01);
+
+        w.ui->btnReverbSwitch->setChecked(false);
+        QCOMPARE(w.m_lastMutesByte & 0x04, 0x04);
+        w.ui->btnReverbSwitch->setChecked(true);
+        QCOMPARE(w.m_lastMutesByte & 0x04, 0);
+
+        if (auto *btnDel = w.ui->remotePanel->findChild<QToolButton*>("btnDelaySwitch")) {
+            btnDel->setChecked(false);
+            QCOMPARE(w.m_lastMutesByte & 0x02, 0x02);
+        }
+        if (auto *btnMod = w.ui->remotePanel->findChild<QToolButton*>("btnModSwitch")) {
+            btnMod->setChecked(false);
+            QCOMPARE(w.m_lastMutesByte & 0x08, 0x08);
+        }
+        // Vérification du couplage potard -> interrupteur (setValue(0) éteint, setValue(50) rallume)
+        w.applyPresetToUi(expected, false);
+
+        w.ui->knobRevLevel->setValue(0);
+        QVERIFY(!w.ui->btnReverbSwitch->isChecked());
+        QCOMPARE(w.m_lastMutesByte & 0x04, 0x04);
+        w.ui->knobRevLevel->setValue(50);
+        QVERIFY(w.ui->btnReverbSwitch->isChecked());
+        QCOMPARE(w.m_lastMutesByte & 0x04, 0);
+
+        if (auto *btnDel = w.ui->remotePanel->findChild<QToolButton*>("btnDelaySwitch")) {
+            w.ui->knobDelLevel->setValue(0);
+            QVERIFY(!btnDel->isChecked());
+            QCOMPARE(w.m_lastMutesByte & 0x02, 0x02);
+            w.ui->knobDelLevel->setValue(50);
+            QVERIFY(btnDel->isChecked());
+            QCOMPARE(w.m_lastMutesByte & 0x02, 0);
+        }
+
+        if (auto *btnMod = w.ui->remotePanel->findChild<QToolButton*>("btnModSwitch")) {
+            w.ui->knobModIntensity->setValue(0);
+            QVERIFY(!btnMod->isChecked());
+            QCOMPARE(w.m_lastMutesByte & 0x08, 0x08);
+            w.ui->knobModIntensity->setValue(50);
+            QVERIFY(btnMod->isChecked());
+            QCOMPARE(w.m_lastMutesByte & 0x08, 0);
+        }
     }
 
     void testChannelCompensationRoundTrip()

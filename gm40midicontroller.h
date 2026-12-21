@@ -83,6 +83,11 @@ private:
 
     snd_seq_t *m_seq = nullptr;
     int m_localPort = -1;
+    int m_inClient = -1;
+    int m_inPort = -1;
+    int m_outClient = -1;
+    int m_outPort = -1;
+    QTimer m_portWatchdogTimer;
     QTimer m_pollTimer;
 
     bool m_isAmpSynced = false;

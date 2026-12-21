@@ -42,7 +42,6 @@ MainWindow::MainWindow(QWidget *parent)
                                    m_hasChannelCompRef, m_refWasHighGain, m_refGain, m_refVolume,
                                    current.gain, current.volume);
 
-
         int channelValues[] = {0, 42, 84, 126};
         current.channelType = channelValues[newCh];
 
@@ -57,6 +56,7 @@ MainWindow::MainWindow(QWidget *parent)
         ui->knobVolume->blockSignals(false);
 
         sendPresetToAmp(-1, current);
+        syncMutedEffectsToAmp();
         markPresetAsModified();
 
         const QStringList channels = {"Clean", "Crunch", "Lead", "Ultra"};
@@ -69,17 +69,47 @@ MainWindow::MainWindow(QWidget *parent)
 
     // Interrupteurs On/Off
     connect(ui->btnBoost,        &QToolButton::toggled, this, [this](bool checked) { sendMidiSysExParam(64, checked ? 127 : 0); markPresetAsModified(); });
-    connect(ui->btnReverbSwitch, &QToolButton::toggled, this, [this](bool checked) { sendMidiSysExParam(54, checked ? 127 : 0); markPresetAsModified(); });
     connect(ui->btnFxLoop,       &QToolButton::toggled, this, [this](bool checked) { sendMidiSysExParam(55, checked ? 127 : 0); markPresetAsModified(); });
     connect(ui->btnNoiseGate,    &QToolButton::toggled, this, [this](bool checked) { sendMidiSysExParam(63, checked ? 127 : 0); markPresetAsModified(); });
-    connect(ui->btnMute,         &QToolButton::toggled, this, [this](bool checked) { sendMidiSysExParam(9,  checked ? 127 : 0); });
+    connect(ui->btnMute, &QToolButton::toggled, this, [this](bool checked) {
+        if (checked) m_lastMutesByte |= 0x01;
+        else         m_lastMutesByte &= ~0x01;
+        sendMidiSysExParam(9, checked ? 127 : 0);
+    });
+
+    connect(ui->btnReverbSwitch, &QToolButton::toggled, this, [this](bool checked) {
+        if (checked) m_lastMutesByte &= ~0x04;
+        else         m_lastMutesByte |= 0x04;
+        sendMidiSysExParam(54, checked ? 127 : 0);
+        if (checked) {
+            sendMidiSysExParam(29, ui->knobRevLevel->value());
+        }
+        markPresetAsModified();
+    });
 
     if (auto *btnMod = ui->remotePanel->findChild<QToolButton*>("btnModSwitch")) {
-        connect(btnMod, &QToolButton::toggled, this, [this](bool checked) { sendMidiSysExParam(52, checked ? 127 : 0); markPresetAsModified(); });
+        connect(btnMod, &QToolButton::toggled, this, [this](bool checked) {
+            if (checked) m_lastMutesByte &= ~0x08;
+            else         m_lastMutesByte |= 0x08;
+            sendMidiSysExParam(52, checked ? 127 : 0);
+            if (checked) {
+                sendMidiSysExParam(1, ui->knobModIntensity->value());
+            }
+            markPresetAsModified();
+        });
     }
     if (auto *btnDel = ui->remotePanel->findChild<QToolButton*>("btnDelaySwitch")) {
-        connect(btnDel, &QToolButton::toggled, this, [this](bool checked) { sendMidiSysExParam(53, checked ? 127 : 0); markPresetAsModified(); });
+        connect(btnDel, &QToolButton::toggled, this, [this](bool checked) {
+            if (checked) m_lastMutesByte &= ~0x02;
+            else         m_lastMutesByte |= 0x02;
+            sendMidiSysExParam(53, checked ? 127 : 0);
+            if (checked) {
+                sendMidiSysExParam(28, ui->knobDelLevel->value());
+            }
+            markPresetAsModified();
+        });
     }
+
 
     // Power Soak (Paramètre SysEx 30)
     m_powerSoakGroup = new QButtonGroup(this);
@@ -461,7 +491,10 @@ MainWindow::MainWindow(QWidget *parent)
 
     connect(ui->refreshButton,    &QPushButton::clicked, this, &MainWindow::refreshPorts);
     connect(ui->connectButton,    &QPushButton::clicked, this, &MainWindow::connectMidi);
-    connect(ui->disconnectButton, &QPushButton::clicked, this, &MainWindow::disconnectMidi);
+    connect(ui->disconnectButton, &QPushButton::clicked, this, [this]() {
+        if (!promptSaveModifiedPreset("disconnecting MIDI")) return;
+        disconnectMidi();
+    });
     ui->disconnectButton->setEnabled(false);
 
     if (ui->valDelTime && ui->knobDelTime) {
@@ -818,32 +851,31 @@ void MainWindow::setupMidiConnections()
     });
 }
 
-
-
-
-
-
-
-
 void MainWindow::setupKnobLabels()
 {
     if (ui->valDelTime) ui->valDelTime->setTextFormat(Qt::RichText);
 
     ui->knobRevLevel->onValueChanged = [this](int v) {
         ui->valRevLevel->setText(QString::number(v));
-        ui->btnReverbSwitch->blockSignals(true);
-        ui->btnReverbSwitch->setChecked(v > 0);
-        ui->btnReverbSwitch->blockSignals(false);
+        if (!m_ignoreMidiFeedback) {
+            bool shouldBeOn = (v > 0);
+            if (ui->btnReverbSwitch->isChecked() != shouldBeOn) {
+                ui->btnReverbSwitch->setChecked(shouldBeOn);
+            }
+        }
         sendMidiSysExParam(29, v);
         markPresetAsModified();
     };
 
     ui->knobDelLevel->onValueChanged = [this](int v) {
         ui->valDelLevel->setText(QString::number(v));
-        if (auto *btnDel = ui->remotePanel->findChild<QToolButton*>("btnDelaySwitch")) {
-            btnDel->blockSignals(true);
-            btnDel->setChecked(v > 0);
-            btnDel->blockSignals(false);
+        if (!m_ignoreMidiFeedback) {
+            if (auto *btnDel = ui->remotePanel->findChild<QToolButton*>("btnDelaySwitch")) {
+                bool shouldBeOn = (v > 0);
+                if (btnDel->isChecked() != shouldBeOn) {
+                    btnDel->setChecked(shouldBeOn);
+                }
+            }
         }
         sendMidiSysExParam(28, v);
         markPresetAsModified();
@@ -863,10 +895,13 @@ void MainWindow::setupKnobLabels()
 
     ui->knobModIntensity->onValueChanged = [this](int v) {
         ui->valModIntensity->setText(QString::number(v));
-        if (auto *btnMod = ui->remotePanel->findChild<QToolButton*>("btnModSwitch")) {
-            btnMod->blockSignals(true);
-            btnMod->setChecked(v > 0);
-            btnMod->blockSignals(false);
+        if (!m_ignoreMidiFeedback) {
+            if (auto *btnMod = ui->remotePanel->findChild<QToolButton*>("btnModSwitch")) {
+                bool shouldBeOn = (v > 0);
+                if (btnMod->isChecked() != shouldBeOn) {
+                    btnMod->setChecked(shouldBeOn);
+                }
+            }
         }
         sendMidiSysExParam(1, v);
         markPresetAsModified();
@@ -1141,13 +1176,10 @@ PresetData MainWindow::captureCurrentUiState() const
     PresetData p;
     const PresetData &existing = m_workingPresets[m_currentPreset];
 
-    QToolButton *btnMod = ui->remotePanel->findChild<QToolButton*>("btnModSwitch");
-    QToolButton *btnDel = ui->remotePanel->findChild<QToolButton*>("btnDelaySwitch");
-
     p.number       = m_currentPreset + 1;
     p.name         = ui->presetDisplay->text().trimmed();
     p.extraFields  = existing.extraFields;
-    p.modIntensity = (btnMod && !btnMod->isChecked()) ? 0 : ui->knobModIntensity->value();
+    p.modIntensity = ui->knobModIntensity->value();
 
     if (m_globalPowerSoak) {
         p.powerSoak = existing.powerSoak;
@@ -1179,9 +1211,9 @@ PresetData MainWindow::captureCurrentUiState() const
 
     p.delayFeedback = ui->knobDelFeedback->value();
     p.volume        = ui->knobVolume->value();
-    p.delayLevel    = (btnDel && !btnDel->isChecked()) ? 0 : ui->knobDelLevel->value();
+    p.delayLevel    = ui->knobDelLevel->value();
     p.gain          = ui->knobGain->value();
-    p.reverb        = (!ui->btnReverbSwitch->isChecked()) ? 0 : ui->knobRevLevel->value();
+    p.reverb        = ui->knobRevLevel->value();
     p.fxLoop        = ui->btnFxLoop->isChecked() ? 127 : 0;
     return p;
 }
@@ -1278,6 +1310,10 @@ void MainWindow::applyPresetToUi(const PresetData &p, bool sendToAmp)
     ui->btnReverbSwitch->setChecked(p.reverb > 0);
     ui->btnDelaySwitch->setChecked(p.delayLevel > 0);
     ui->btnModSwitch->setChecked(p.modIntensity > 0);
+
+    if (p.delayLevel > 0)   m_lastMutesByte &= ~0x02; else m_lastMutesByte |= 0x02;
+    if (p.reverb > 0)       m_lastMutesByte &= ~0x04; else m_lastMutesByte |= 0x04;
+    if (p.modIntensity > 0) m_lastMutesByte &= ~0x08; else m_lastMutesByte |= 0x08;
 
     // 7. Delay Time en ms et synchronisation du BPM
     int delayMs = graphToDelayMs(p.delayTime);
@@ -1463,6 +1499,20 @@ void MainWindow::sendCurrentPresetToAmp()
                                 .arg(m_currentPreset + 1).arg(current.name));
 }
 
+void MainWindow::syncMutedEffectsToAmp()
+{
+    if (!m_midi || !m_midi->isConnected()) return;
+    if (auto *btnMod = ui->remotePanel->findChild<QToolButton*>("btnModSwitch")) {
+        if (!btnMod->isChecked()) sendMidiSysExParam(52, 0);
+    }
+    if (auto *btnDel = ui->remotePanel->findChild<QToolButton*>("btnDelaySwitch")) {
+        if (!btnDel->isChecked()) sendMidiSysExParam(53, 0);
+    }
+    if (!ui->btnReverbSwitch->isChecked()) {
+        sendMidiSysExParam(54, 0);
+    }
+}
+
 void MainWindow::startFullBackup(bool askFilePath)
 {
     if (!m_midi || !m_midi->isConnected()) {
@@ -1493,6 +1543,7 @@ void MainWindow::startFullRestore()
     ui->midiLog->appendHtml(QString("⏳ Restoring '%1' to amplifier (ACK-synchronized)...").arg(sourceName));
     m_midi->startFullRestore(m_originalPresets);
 }
+
 void MainWindow::markPresetAsModified()
 {
     if (m_isApplyingPreset) return;
@@ -1503,6 +1554,62 @@ void MainWindow::markPresetAsModified()
     ui->lblCompStatus->setText("Original ○   Modified ●");
     ui->btnCompare->setEnabled(true);
 }
+
+bool MainWindow::promptSaveModifiedPreset(const QString &actionDescription)
+{
+    bool isModified = ui->lblCompStatus && ui->lblCompStatus->text().contains("Modified ●");
+    if (!isModified) return true;
+
+    PresetData modifiedData = m_isComparingOriginal ? currentWorkingPreset() : captureCurrentUiState();
+
+    QMessageBox msg(this);
+    msg.setWindowTitle("Unsaved Preset Changes");
+    msg.setIcon(QMessageBox::Warning);
+    msg.setText(QString("Preset #%1 (%2) has been modified.\nWhat would you like to do before %3?")
+                    .arg(m_currentPreset + 1)
+                    .arg(modifiedData.name, actionDescription));
+
+    QPushButton *btnSave    = msg.addButton("Save", QMessageBox::AcceptRole);
+    QPushButton *btnDiscard = msg.addButton("Discard Changes", QMessageBox::DestructiveRole);
+    QPushButton *btnCancel  = msg.addButton("Cancel", QMessageBox::RejectRole);
+    msg.setDefaultButton(btnSave);
+
+    msg.exec();
+
+    if (msg.clickedButton() == btnCancel || !msg.clickedButton()) {
+        return false; // Action annulée
+    }
+
+    if (msg.clickedButton() == btnSave) {
+        currentWorkingPreset() = modifiedData;
+        m_isComparingOriginal = false;
+        ui->btnCompare->setStyleSheet("");
+
+        QString targetFile = (!m_currentLibraryPath.isEmpty() && !m_currentLibraryPath.startsWith(":/"))
+                                 ? m_currentLibraryPath
+                                 : (defaultLibraryDir() + "/backup_gm40.gm40");
+        saveGm40File(targetFile);
+        ui->btnCompare->setEnabled(false);
+
+        if (m_midi && m_midi->isConnected()) {
+            sendPresetToAmp(m_currentPreset, modifiedData);
+            syncMutedEffectsToAmp();
+            ui->midiLog->appendHtml(QString("<font color='#ff4d4d'>💾 [SYNC] Preset %1 saved to Disk &amp; Amplifier.</font>")
+                                        .arg(m_currentPreset + 1));
+        }
+
+    } else if (msg.clickedButton() == btnDiscard) {
+        m_workingPresets[m_currentPreset] = m_originalPresets[m_currentPreset];
+        m_isComparingOriginal = false;
+        ui->btnCompare->setStyleSheet("");
+        applyPresetToUi(m_workingPresets[m_currentPreset], false);
+        ui->lblCompStatus->setText("Original ●   Modified ○");
+        ui->btnCompare->setEnabled(false);
+    }
+
+    return true;
+}
+
 void MainWindow::switchToPreset(int targetPreset)
 {
     if (targetPreset < 0 || targetPreset > 127 || targetPreset == m_currentPreset) return;

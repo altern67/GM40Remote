@@ -214,6 +214,7 @@ private:
     bool m_ignoreMidiFeedback = false;
 
     void markPresetAsModified();
+    bool promptSaveModifiedPreset(const QString &actionDescription);
     void switchToPreset(int targetPreset);
     void startFullBackup(bool askFilePath = true);
     void startFullRestore();
@@ -247,6 +248,7 @@ private:
     void sendSystemConfig();
     void sendPresetToAmp(int slotIndex, const PresetData &p);
     void sendCurrentPresetToAmp();
+    void syncMutedEffectsToAmp();
 
     PresetData& currentWorkingPreset() {
         if (m_workingPresets.size() < 128) m_workingPresets.resize(128);
